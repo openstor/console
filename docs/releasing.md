@@ -1,7 +1,14 @@
 # Release process
 
 OpenStor Dashboard uses immutable UTC timestamp tags:
-`RELEASE.YYYY-MM-DDTHH-MM-SSZ`.
+`RELEASE.YYYY-MM-DDTHH-MM-SSZ`. SDK and kits are internal libraries with no
+independent release tags, artifacts, images, or release workflow; their `main`
+CI is the quality gate. At each dashboard release, update the
+`github.com/openstor/openstor-sdk/v8` and `github.com/openstor/openstor-kits`
+pins to the selected validated commits with `go get <module>@<commit-sha>`,
+verify `go.mod`/`go.sum` with `GOWORK=off` and a fresh empty `GOMODCACHE`, run
+the suite, and commit `go.mod`/`go.sum`. `release-manifest.json` and
+triple-acceptance evidence record the tested SDK commit and kits commit.
 
 The repository builds the `dashboard` executable for `linux/amd64`,
 `linux/arm64`, `darwin/arm64`, and `windows/amd64`, and publishes a single
@@ -17,9 +24,10 @@ assets are `dashboard-linux-amd64`, `dashboard-linux-arm64`,
    timestamp tag, and dispatches `release.yml`.
 2. `release.yml` builds the four binaries with `build-release.py`, verifies
    their checksums, prepares an isolated image context, pushes only the
-   immutable version image, smoke-tests the image by digest, records the image
-   digest in `release-manifest.json`, uploads a stable draft, and verifies the
-   downloaded bytes. It never publishes or updates `latest`.
+   immutable version image, smoke-tests the image by digest, records the tested
+   SDK and kits commits plus image digest in `release-manifest.json`, uploads a
+   stable draft, and verifies the downloaded bytes. It never publishes or
+   updates `latest`.
 
 ## Triple draft acceptance and ordered publication
 
@@ -34,10 +42,12 @@ After all three drafts exist, manually dispatch `triple-release-acceptance.yml`
 on dashboard `main` with the shared tag. The workflow verifies the actual draft
 assets, checksums, manifests, packaged program bytes, source commit identities,
 all six platform image manifests (`linux/amd64` and `linux/arm64` for each
-repository), and that all three binaries record the identical OpenStor SDK
-pinned version. It records the required profiles (`storage`, `settings`,
-`features-version-copy`, `native`, `relationship-iam`, `real-protocol`) and an
-explicit required OIDC/browser decision in publishable evidence.
+repository), that all three release manifests and binaries record the tested
+OpenStor SDK and kits pins/commits, and that all three binaries share the same
+SDK and kits pinned versions. It records the tested SDK commit and kits commit,
+the required profiles (`storage`, `settings`, `features-version-copy`, `native`,
+`relationship-iam`, `real-protocol`), and an explicit required OIDC/browser
+decision in publishable evidence.
 
 Publication uses the fixed, non-deadlocking order:
 

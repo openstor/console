@@ -69,6 +69,10 @@ def parse_go_version_info(payload):
            and row.get('Path') == 'github.com/openstor/openstor-sdk/v8']
     require(len(sdk) == 1 and isinstance(sdk[0].get('Version'), str)
             and bool(sdk[0]['Version']), 'SDK module pin missing from release binary')
+    kits = [row for row in deps if isinstance(row, dict)
+            and row.get('Path') == 'github.com/openstor/openstor-kits']
+    require(len(kits) == 1 and isinstance(kits[0].get('Version'), str)
+            and bool(kits[0]['Version']), 'Kits module pin missing from release binary')
     settings = {row.get('Key'): row.get('Value') for row in payload.get('Settings', [])
                 if isinstance(row, dict)}
     revision = settings.get('vcs.revision')
@@ -77,8 +81,8 @@ def parse_go_version_info(payload):
             'release binary has no clean VCS revision')
     require(modified in ('true', 'false'), 'release binary has no explicit VCS modified state')
     require(modified == 'false', 'release binary was built from a modified source tree')
-    return {'sdkPin': sdk[0]['Version'], 'vcsRevision': revision,
-            'vcsModified': False}
+    return {'sdkPin': sdk[0]['Version'], 'kitsPin': kits[0]['Version'],
+            'vcsRevision': revision, 'vcsModified': False}
 
 
 def go_version_info(stage, path):
@@ -166,6 +170,11 @@ def build(tag, output, profile_reports, provenance, stage=None, validator=None):
         programs = {}
         packaged = {}
         sdk_pins = set()
+        kits_pins = set()
+        release_sdks = {release['dependencies']['sdk']['version'] for release in releases.values()}
+        release_kits = {release['dependencies']['kits']['version'] for release in releases.values()}
+        require(len(release_sdks) == 1 and len(release_kits) == 1,
+                'release manifests use different SDK or kits pins')
         binaries = root / 'binaries'
         binaries.mkdir()
         for key, repository in validator.PROGRAMS.items():
@@ -184,6 +193,7 @@ def build(tag, output, profile_reports, provenance, stage=None, validator=None):
             require(info['vcsModified'] is False,
                     'binary was built from a modified source tree: ' + repository)
             sdk_pins.add(info['sdkPin'])
+            kits_pins.add(info['kitsPin'])
             programs[key] = {
                 'repository': repository,
                 'source': releases[repository]['sourceSHA'],
@@ -192,9 +202,14 @@ def build(tag, output, profile_reports, provenance, stage=None, validator=None):
                 'platform': 'linux/amd64',
                 'binarySHA256': digest,
                 'sdkPin': info['sdkPin'],
+                'kitsPin': info['kitsPin'],
             }
         require(len(sdk_pins) == 1, 'dashboard, CLI and server binaries use different SDK pins')
+        require(len(kits_pins) == 1, 'dashboard, CLI and server binaries use different kits pins')
         sdk_pin = sdk_pins.pop()
+        kits_pin = kits_pins.pop()
+        require(sdk_pin == next(iter(release_sdks)), 'binary SDK pin differs from release manifests')
+        require(kits_pin == next(iter(release_kits)), 'binary kits pin differs from release manifests')
         report_bytes = load_profile_reports(profile_reports, validator)
         images = {'passed': True, 'mode': 'registry-digest', 'checks': image_rows}
         report_bytes['images.json'] = (
@@ -215,6 +230,7 @@ def build(tag, output, profile_reports, provenance, stage=None, validator=None):
             'publishable': True,
             'tag': tag,
             'sdkPin': sdk_pin,
+            'kitsPin': kits_pin,
             'releases': releases,
             'programs': programs,
             'packagedPrograms': packaged,

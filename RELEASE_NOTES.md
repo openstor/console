@@ -17,9 +17,12 @@ OpenStor Server release RELEASE.2026-12-28T08-34-26Z.
 
 ## Compatibility
 
-`openstor/dashboard` uses only the OpenStor SDK `/v8` module and third-party
-dependencies; it never imports the server or CLI modules. Release tags use the
-immutable timestamp format `RELEASE.YYYY-MM-DDTHH-MM-SSZ`.
+`openstor/dashboard` uses the OpenStor SDK `/v8` module and its pinned
+`openstor-kits` primitives plus third-party dependencies; it never imports the
+server or CLI modules. SDK and kits are internal libraries without independent
+release tags or artifacts; release manifests and evidence record the tested SDK
+and kits commits. Release tags use the immutable timestamp format
+`RELEASE.YYYY-MM-DDTHH-MM-SSZ`.
 
 ## Publication
 

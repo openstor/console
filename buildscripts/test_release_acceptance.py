@@ -15,12 +15,14 @@ SPEC.loader.exec_module(acceptance)
 
 TAG = 'RELEASE.2026-12-28T08-34-26Z'
 SDK_PIN = 'v8.0.2-0.20261227005821-16355978ebdf'
+KITS_PIN = 'v1.0.0'
 SHA = 'a' * 40
 
 
 def version_payload(**overrides):
     value = {
-        'Deps': [{'Path': 'github.com/openstor/openstor-sdk/v8', 'Version': SDK_PIN}],
+        'Deps': [{'Path': 'github.com/openstor/openstor-sdk/v8', 'Version': SDK_PIN},
+                 {'Path': 'github.com/openstor/openstor-kits', 'Version': KITS_PIN}],
         'Settings': [{'Key': 'vcs.revision', 'Value': SHA},
                      {'Key': 'vcs.modified', 'Value': 'false'}],
     }
@@ -31,10 +33,13 @@ def version_payload(**overrides):
 class HelperTests(unittest.TestCase):
     def test_go_version_info_requires_sdk_pin_and_clean_vcs(self):
         info = acceptance.parse_go_version_info(json.loads(version_payload()))
-        self.assertEqual(info, {'sdkPin': SDK_PIN, 'vcsRevision': SHA, 'vcsModified': False})
+        self.assertEqual(info, {'sdkPin': SDK_PIN, 'kitsPin': KITS_PIN,
+                                'vcsRevision': SHA, 'vcsModified': False})
         for payload in (
             {'Deps': [], 'Settings': [{'Key': 'vcs.revision', 'Value': SHA},
                                       {'Key': 'vcs.modified', 'Value': 'false'}]},
+            json.loads(version_payload(Deps=[{'Path': 'github.com/openstor/openstor-sdk/v8',
+                                              'Version': SDK_PIN}])),
             json.loads(version_payload(Settings=[{'Key': 'vcs.revision', 'Value': SHA},
                                                  {'Key': 'vcs.modified', 'Value': 'true'}])),
             json.loads(version_payload(Settings=[{'Key': 'vcs.modified', 'Value': 'false'}])),
@@ -152,7 +157,9 @@ class FullBuildTests(unittest.TestCase):
                                   'server': 'openstor/openstor'}[key]
                     return json.dumps({
                         'Deps': [{'Path': 'github.com/openstor/openstor-sdk/v8',
-                                  'Version': fixture_module.SDK_PIN}],
+                                  'Version': fixture_module.SDK_PIN},
+                                 {'Path': 'github.com/openstor/openstor-kits',
+                                  'Version': fixture_module.KITS_PIN}],
                         'Settings': [{'Key': 'vcs.revision',
                                       'Value': fixture_module.SOURCES[repository]},
                                      {'Key': 'vcs.modified', 'Value': 'false'}],
