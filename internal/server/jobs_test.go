@@ -54,19 +54,7 @@ func (b *fakeMutationBackend) ScanObjects(ctx context.Context, bucket, prefix, c
 
 func mutationServer(t *testing.T, b *fakeMutationBackend) *Server {
 	t.Helper()
-	s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = s.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		if err := s.Wait(ctx); err != nil {
-			t.Error(err)
-		}
-	})
-	return s
+	return newTestServer(t, b, true, nil)
 }
 func jobRequest(s *Server, method, path, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
 	r := testRequest(method, path, body, cookie)
@@ -108,19 +96,12 @@ func waitJob(t *testing.T, s *Server, id string, cookie *http.Cookie) api.Job {
 
 func TestWritesRequireExplicitConfigSessionAndCSRF(t *testing.T) {
 	b := &fakeMutationBackend{fakeBackend: &fakeBackend{}}
-	if _, err := New(Config{Backend: &fakeBackend{}, Alias: "local", BaseURL: testOrigin, LoginCode: "code", AllowWrites: true}); err == nil {
-		t.Fatal("accepted read-only backend with writes enabled")
-	}
 	for _, limit := range []int64{-1, 5<<30 + 1} {
-		if _, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "code", MaxUploadSize: limit}); err == nil {
+		if _, err := New(testNativeConfig(b, false, func(c *Config) { c.MaxUploadSize = limit })); err == nil {
 			t.Fatal("accepted invalid upload limit")
 		}
 	}
-	readOnly, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer readOnly.Close()
+	readOnly := newTestServer(t, b, false, nil)
 	cookie, reply := signIn(t, readOnly)
 	if !reply.ReadOnly || reply.MaxUploadSize != 1<<30 {
 		t.Fatalf("bad readonly capability %+v", reply)
@@ -458,7 +439,7 @@ func TestTaskPressureEvictsTerminalAndPreservesActive(t *testing.T) {
 	sessions := make([]sessionReply, 5)
 	first := make([]api.Job, 4)
 	for user := 0; user < 5; user++ {
-		cookies[user], sessions[user] = signIn(t, s)
+		cookies[user], sessions[user] = signInAs(t, s, fmt.Sprintf("user-%d", user))
 	}
 	for user := 0; user < 4; user++ {
 		for i := 0; i < 16; i++ {
@@ -614,9 +595,10 @@ func TestOIDCDeletionPlanUsesRefreshedGenerationContext(t *testing.T) {
 				return ctx.Err()
 			}
 			s := mutationServer(t, backend)
+			s.nativeLogin = nil
 			stable := &oidcSession{}
 			old := &session{ctx: oldctx, expires: time.Now().Add(time.Minute), oidc: stable}
-			current := &session{ctx: currentctx, expires: time.Now().Add(time.Minute), oidc: stable, runtime: sessionRuntime{writer: backend}}
+			current := &session{ctx: currentctx, expires: time.Now().Add(time.Minute), oidc: stable, runtime: sessionRuntime{writer: backend, lifetime: &backendLifetime{cleanup: func() {}}}}
 			w := httptest.NewRecorder()
 			j := s.createJob(w, old, api.Job{Kind: "delete", Status: "ready", Bucket: "bucket", Count: 2, Items: []api.JobItem{{Key: "one"}, {Key: "two"}}}, time.Minute)
 			if j == nil {
@@ -672,9 +654,10 @@ func TestOIDCWaitingUploadUsesRefreshedGenerationContext(t *testing.T) {
 				return api.UploadResult{Size: n, ETag: "saved"}, err
 			}
 			s := mutationServer(t, backend)
+			s.nativeLogin = nil
 			stable := &oidcSession{}
 			old := &session{ctx: oldctx, expires: time.Now().Add(time.Minute), oidc: stable}
-			current := &session{ctx: currentctx, expires: time.Now().Add(time.Minute), oidc: stable, runtime: sessionRuntime{writer: backend}}
+			current := &session{ctx: currentctx, expires: time.Now().Add(time.Minute), oidc: stable, runtime: sessionRuntime{writer: backend, lifetime: &backendLifetime{cleanup: func() {}}}}
 			j := s.createJob(httptest.NewRecorder(), old, api.Job{Kind: "upload", Status: "waiting", Bucket: "bucket", Key: "key", Size: 4, Count: 1}, time.Minute)
 			if j == nil {
 				t.Fatal("upload registration unavailable")

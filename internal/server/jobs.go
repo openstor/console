@@ -30,7 +30,7 @@ type job struct {
 }
 
 // Wait drains active storage tasks and owned client cleanup after Close.
-// With BackendFactory configured, call Close before Wait.
+// With owned session clients, call Close before Wait.
 func (s *Server) Wait(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() { s.workers.Wait(); s.clients.Wait(); close(done) }()
@@ -85,7 +85,7 @@ func (s *Server) serveJobs(w http.ResponseWriter, r *http.Request) {
 			action = "cancel"
 		}
 	default:
-		writeError(w, 404, "not_found", "This console endpoint does not exist.")
+		writeError(w, 404, "not_found", "This dashboard endpoint does not exist.")
 		return
 	}
 	if id != "" && (len(id) != 43 || strings.Contains(id, "/")) {
@@ -104,7 +104,7 @@ func (s *Server) serveJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess.runtime.writer == nil {
-		writeError(w, 403, "writes_disabled", "Restart openstor-console with writes explicitly enabled to use storage tasks.")
+		writeError(w, 403, "writes_disabled", "Restart dashboard with writes explicitly enabled to use storage tasks.")
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
@@ -185,9 +185,9 @@ func (s *Server) createJob(w http.ResponseWriter, sess *session, info api.Job, t
 		return nil
 	}
 	s.mu.Lock()
-	if s.closed || s.rotating || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] || sess.ctx.Err() != nil {
+	if s.closed || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] || sess.ctx.Err() != nil {
 		s.mu.Unlock()
-		writeError(w, 401, "login_required", "The console session has ended.")
+		writeError(w, 401, "login_required", "The dashboard session has ended.")
 		return nil
 	}
 	count := 0
@@ -355,9 +355,9 @@ func (s *Server) uploadJob(w http.ResponseWriter, r *http.Request, sess *session
 		writeError(w, 409, "task_state", "This upload cannot be started again.")
 		return
 	}
-	if s.closed || s.rotating || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] {
+	if s.closed || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] {
 		s.mu.Unlock()
-		writeError(w, 409, "credential_change_pending", "The account secret is being changed. Restart openstor-console after the result.")
+		writeError(w, 409, "credential_change_pending", "The account secret is being changed. Restart dashboard after the result.")
 		return
 	}
 	if r.ContentLength != j.info.Size {
@@ -574,9 +574,9 @@ func (s *Server) executeDeletion(w http.ResponseWriter, r *http.Request, sess *s
 		writeError(w, 409, "task_state", "This deletion plan is no longer ready.")
 		return
 	}
-	if s.closed || s.rotating || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] {
+	if s.closed || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] {
 		s.mu.Unlock()
-		writeError(w, 409, "credential_change_pending", "The account secret is being changed. Restart openstor-console after the result.")
+		writeError(w, 409, "credential_change_pending", "The account secret is being changed. Restart dashboard after the result.")
 		return
 	}
 	if args.ConfirmToken == "" || subtle.ConstantTimeCompare(digest[:], j.confirm[:]) != 1 {

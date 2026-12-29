@@ -60,7 +60,7 @@ func (s *Server) serveFeatures(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess.runtime.writer == nil {
-		writeError(w, 403, "writes_disabled", "Restart openstor-console with writes explicitly enabled to manage buckets.")
+		writeError(w, 403, "writes_disabled", "Restart dashboard with writes explicitly enabled to manage buckets.")
 		return
 	}
 	backend, ok := sess.runtime.backend.(api.BucketBackend)
@@ -80,10 +80,10 @@ func (s *Server) serveFeatures(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_input", "Choose a valid bucket name. To delete an empty bucket, confirm its exact name.")
 		return
 	}
-	if !s.startSettingsWrite(w, sess, false) {
+	if !s.startSettingsWrite(w, sess) {
 		return
 	}
-	defer s.finishSettingsWrite(false)
+	defer s.finishSettingsWrite()
 	var err error
 	if deleting {
 		err = backend.DeleteBucket(ctx, args.Bucket)
@@ -163,7 +163,7 @@ func validShareName(name string) bool {
 
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request, sess *session) {
 	if !s.allowSharing {
-		writeError(w, 403, "sharing_disabled", "Restart openstor-console with sharing explicitly enabled to create download links.")
+		writeError(w, 403, "sharing_disabled", "Restart dashboard with sharing explicitly enabled to create download links.")
 		return
 	}
 	backend, ok := sess.runtime.backend.(api.ShareBackend)
@@ -213,10 +213,10 @@ func (s *Server) renameObject(w http.ResponseWriter, r *http.Request, sess *sess
 		writeError(w, 400, "invalid_input", "Choose a different valid object name.")
 		return
 	}
-	if !s.startSettingsWrite(w, sess, false) {
+	if !s.startSettingsWrite(w, sess) {
 		return
 	}
-	defer s.finishSettingsWrite(false)
+	defer s.finishSettingsWrite()
 	if err := backend.RenameObject(r.Context(), args.Bucket, args.Key, args.NewKey, args.ETag); err != nil {
 		writeBackendError(w, err)
 		return

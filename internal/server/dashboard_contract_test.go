@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestConsoleBaseHTMLIsEnglishAndUsesCanonicalIdentity(t *testing.T) {
+func TestDashboardBaseHTMLIsEnglishAndUsesCanonicalIdentity(t *testing.T) {
 	path := filepath.Join("web", "index.html")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -25,7 +25,7 @@ func TestConsoleBaseHTMLIsEnglishAndUsesCanonicalIdentity(t *testing.T) {
 	}
 	for _, removedPage := range []string{`id="replication"`, `id="ilm"`, `id="kms"`, `id="ldap"`, `id="sql"`, `id="subnet"`} {
 		if strings.Contains(html, removedPage) {
-			t.Fatalf("console HTML contains removed feature entry %s", removedPage)
+			t.Fatalf("dashboard HTML contains removed feature entry %s", removedPage)
 		}
 	}
 }

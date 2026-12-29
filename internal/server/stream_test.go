@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net"
@@ -20,15 +21,32 @@ import (
 func nativeConsole(t *testing.T, backend api.Backend, writes bool, observe func(string)) *httptest.Server {
 	t.Helper()
 	var handler *Server
-	native := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer observe(r.URL.Path); handler.ServeHTTP(w, r) }))
+	var native *httptest.Server
+	native = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addr := native.Listener.Addr().String()
+		if r.TLS == nil {
+			r.TLS = &tls.ConnectionState{}
+		}
+		if r.Header.Get("Origin") == "http://"+addr {
+			r.Header.Set("Origin", "https://"+addr)
+		}
+		defer observe(r.URL.Path)
+		handler.ServeHTTP(w, r)
+	}))
+	origin := "https://" + native.Listener.Addr().String()
 	var err error
-	handler, err = New(Config{Backend: backend, Alias: "local", BaseURL: "http://" + native.Listener.Addr().String(), LoginCode: "test-login-code", AllowWrites: writes})
+	handler, err = New(testNativeConfig(backend, writes, func(c *Config) { c.BaseURL = origin }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	native.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer observe(r.URL.Path); handler.ServeHTTP(w, r) })
 	native.Start()
-	t.Cleanup(func() { _ = handler.Close(); native.Close() })
+	t.Cleanup(func() {
+		_ = handler.Close()
+		native.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = handler.Wait(ctx)
+	})
 	return native
 }
 
@@ -75,7 +93,7 @@ func TestSlowUploadSocketCancellationWithoutWholeRequestTimeout(t *testing.T) {
 			close(finished)
 		}
 	})
-	login, data := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+	login, data := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 	if login.StatusCode != 200 || len(login.Cookies()) != 1 {
 		t.Fatal("login failed")
 	}
@@ -127,10 +145,22 @@ func TestSlowUploadSocketCancellationWithoutWholeRequestTimeout(t *testing.T) {
 
 func TestCloseInterruptsUnauthenticatedSlowJSON(t *testing.T) {
 	var handler *Server
+	var native *httptest.Server
 	finished := make(chan struct{})
-	native := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { defer close(finished); handler.ServeHTTP(w, r) }))
+	native = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(finished)
+		addr := native.Listener.Addr().String()
+		if r.TLS == nil {
+			r.TLS = &tls.ConnectionState{}
+		}
+		if r.Header.Get("Origin") == "http://"+addr {
+			r.Header.Set("Origin", "https://"+addr)
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	origin := "https://" + native.Listener.Addr().String()
 	var err error
-	handler, err = New(Config{Backend: &fakeBackend{}, Alias: "local", BaseURL: "http://" + native.Listener.Addr().String(), LoginCode: "code"})
+	handler, err = New(testNativeConfig(&fakeBackend{}, false, func(c *Config) { c.BaseURL = origin }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +172,7 @@ func TestCloseInterruptsUnauthenticatedSlowJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	_, err = io.WriteString(connection, "POST /api/login HTTP/1.1\r\nHost: "+native.Listener.Addr().String()+"\r\nOrigin: "+native.URL+"\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"code\":\"")
+	_, err = io.WriteString(connection, "POST /api/login HTTP/1.1\r\nHost: "+native.Listener.Addr().String()+"\r\nOrigin: "+native.URL+"\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"accessKey\":\"")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +197,22 @@ func TestCloseInterruptsUnauthenticatedSlowJSON(t *testing.T) {
 func TestChunkedDownloadReadFailureIsNotSuccessfulEOF(t *testing.T) {
 	body := &blockingStream{closed: make(chan struct{})}
 	var handler *Server
-	native := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	var native *httptest.Server
+	native = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addr := native.Listener.Addr().String()
+		if r.TLS == nil {
+			r.TLS = &tls.ConnectionState{}
+		}
+		if r.Header.Get("Origin") == "http://"+addr {
+			r.Header.Set("Origin", "https://"+addr)
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	origin := "https://" + native.Listener.Addr().String()
 	var err error
-	handler, err = New(Config{Backend: &fakeBackend{open: func(context.Context, string, string) (api.Object, error) {
+	handler, err = New(testNativeConfig(&fakeBackend{open: func(context.Context, string, string) (api.Object, error) {
 		return api.Object{Body: body, Size: -1}, nil
-	}}, Alias: "local", BaseURL: "http://" + native.Listener.Addr().String(), LoginCode: "test-login-code"})
+	}}, false, func(c *Config) { c.BaseURL = origin }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +220,7 @@ func TestChunkedDownloadReadFailureIsNotSuccessfulEOF(t *testing.T) {
 	native.Start()
 	defer native.Close()
 	defer handler.Close()
-	login, _ := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+	login, _ := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 	request, err := http.NewRequest(http.MethodGet, native.URL+"/api/download?bucket=bucket&key=key", nil)
 	if err != nil {
 		t.Fatal(err)

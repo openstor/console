@@ -52,11 +52,10 @@ func (b *archiveBackend) ScanObjects(ctx context.Context, bucket, prefix, cursor
 func archiveServer(t *testing.T, backend *archiveBackend, max int64) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()
-	s, err := New(Config{Backend: backend, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", ArchiveDir: dir, MaxArchiveSize: max})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s := newTestServer(t, backend, false, func(c *Config) {
+		c.ArchiveDir = dir
+		c.MaxArchiveSize = max
+	})
 	return s, dir
 }
 func archiveRequest(s *Server, cookie *http.Cookie, csrf, method, target, body string) *httptest.ResponseRecorder {
@@ -124,8 +123,8 @@ func TestArchiveReadOnlyProducesPinnedSafeZipAndOneTimeDownload(t *testing.T) {
 		t.Fatal("ready file lost its disk reservation")
 	}
 	files, _ := os.ReadDir(dir)
-	if len(files) != 1 {
-		t.Fatal("expected one bounded temporary file")
+	if len(files) != 1 || !strings.HasPrefix(files[0].Name(), "openstor-dashboard-archive-") || !strings.HasSuffix(files[0].Name(), ".zip") {
+		t.Fatal("expected one bounded dashboard archive temporary file")
 	}
 	stat, _ := files[0].Info()
 	// Windows exposes writable files as 0666; Unix permission bits do not
@@ -572,6 +571,7 @@ func TestOIDCReadyArchiveDownloadSurvivesOldGenerationExpiry(t *testing.T) {
 		t.Run(map[bool]string{false: "during-download", true: "before-download"}[expireBefore], func(t *testing.T) {
 			s, dir := archiveServer(t, &archiveBackend{}, 16)
 			cookie, _ := signIn(t, s)
+			s.nativeLogin = nil
 			current := s.sessions[sha256.Sum256([]byte(cookie.Value))]
 			oldctx, oldcancel := context.WithCancel(context.Background())
 			defer oldcancel()
@@ -601,6 +601,7 @@ func TestOIDCReadyArchiveDownloadSurvivesOldGenerationExpiry(t *testing.T) {
 func TestOIDCCompletedArchiveOutlivesPreparingGeneration(t *testing.T) {
 	s, dir := archiveServer(t, &archiveBackend{}, 16)
 	cookie, reply := signIn(t, s)
+	s.nativeLogin = nil
 	root := s.sessions[sha256.Sum256([]byte(cookie.Value))]
 	manager := newOIDCGenerations(root.ctx, root.runtime, root.expires, root.expires)
 	root.oidc = &oidcSession{grant: &oidc.Grant{}, generations: manager}

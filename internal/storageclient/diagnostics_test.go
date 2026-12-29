@@ -85,11 +85,11 @@ func TestDiagnosticsCancellationClosesUpstream(t *testing.T) {
 
 // This opt-in check is for isolated servers and temporary test credentials only.
 func TestDiagnosticsRealServer(t *testing.T) {
-	endpoint := os.Getenv("OPENSTOR_CLI_DIAGNOSTICS_TEST_URL")
+	endpoint := os.Getenv("OPENSTOR_DASHBOARD_DIAGNOSTICS_TEST_URL")
 	if endpoint == "" {
 		t.Skip("isolated real server not configured")
 	}
-	c, err := New(Config{S3URL: endpoint, AccessKey: os.Getenv("OPENSTOR_CLI_DIAGNOSTICS_TEST_ACCESS"), SecretKey: os.Getenv("OPENSTOR_CLI_DIAGNOSTICS_TEST_SECRET")})
+	c, err := New(Config{S3URL: endpoint, AccessKey: os.Getenv("OPENSTOR_DASHBOARD_DIAGNOSTICS_TEST_ACCESS"), SecretKey: os.Getenv("OPENSTOR_DASHBOARD_DIAGNOSTICS_TEST_SECRET")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net"
@@ -113,7 +114,15 @@ func TestSlowJSONSocketFlushIsInterruptedByClose(t *testing.T) {
 			backend := &fakeBackend{account: func(context.Context) (api.Account, error) {
 				return api.Account{Buckets: []api.AccountBucket{{Name: strings.Repeat("x", size)}}}, nil
 			}}
-			native := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var native *httptest.Server
+			native = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				addr := native.Listener.Addr().String()
+				if r.TLS == nil {
+					r.TLS = &tls.ConnectionState{}
+				}
+				if r.Header.Get("Origin") == "http://"+addr {
+					r.Header.Set("Origin", "https://"+addr)
+				}
 				if r.URL.Path == "/api/account" {
 					defer close(finished)
 				}
@@ -121,14 +130,15 @@ func TestSlowJSONSocketFlushIsInterruptedByClose(t *testing.T) {
 			}))
 			gate := &responseGateListener{Listener: native.Listener, mode: "json-body", entered: make(chan time.Time, 1)}
 			native.Listener = gate
+			origin := "https://" + native.Listener.Addr().String()
 			var err error
-			handler, err = New(Config{Backend: backend, Alias: "local", BaseURL: "http://" + native.Listener.Addr().String(), LoginCode: "test-login-code"})
+			handler, err = New(testNativeConfig(backend, false, func(c *Config) { c.BaseURL = origin }))
 			if err != nil {
 				t.Fatal(err)
 			}
 			native.Start()
 			t.Cleanup(func() { _ = handler.Close(); native.CloseClientConnections(); native.Close() })
-			login, _ := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+			login, _ := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 			connection, err := net.Dial("tcp", native.Listener.Addr().String())
 			if err != nil {
 				t.Fatal(err)
@@ -174,7 +184,7 @@ func TestSlowJSONSocketFlushIsInterruptedByClose(t *testing.T) {
 
 func TestEarlyRejectedUploadDoesNotDrainSlowSocketBody(t *testing.T) {
 	native := nativeConsole(t, &fakeMutationBackend{fakeBackend: &fakeBackend{}}, true, func(string) {})
-	login, data := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+	login, data := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 	var sess sessionReply
 	if err := json.Unmarshal(data, &sess); err != nil {
 		t.Fatal(err)
@@ -213,7 +223,7 @@ func TestEarlyRejectedUploadDoesNotDrainSlowSocketBody(t *testing.T) {
 
 func TestUploadFinalAcknowledgmentIsFlushedWithKnownLength(t *testing.T) {
 	native := nativeConsole(t, &fakeMutationBackend{fakeBackend: &fakeBackend{}}, true, func(string) {})
-	login, data := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+	login, data := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 	var sess sessionReply
 	if err := json.Unmarshal(data, &sess); err != nil {
 		t.Fatal(err)

@@ -4,19 +4,19 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
-    <title>OpenStor · Local console</title>
+    <title>OpenStor · Dashboard</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20role%3D%22img%22%20aria-label%3D%22OpenStor%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2216%22%20fill%3D%22%230b1f33%22%2F%3E%3Cellipse%20cx%3D%2232%22%20cy%3D%2221%22%20rx%3D%2217%22%20ry%3D%227%22%20fill%3D%22%239ce2bf%22%2F%3E%3Cpath%20d%3D%22M15%2021v10c0%203.9%207.6%207%2017%207s17-3.1%2017-7V21%22%20fill%3D%22none%22%20stroke%3D%22%239ce2bf%22%20stroke-width%3D%224%22%2F%3E%3Cpath%20d%3D%22M15%2034v9c0%203.9%207.6%207%2017%207s17-3.1%2017-7v-9%22%20fill%3D%22none%22%20stroke%3D%22%235eb7ff%22%20stroke-width%3D%224%22%2F%3E%3C%2Fsvg%3E">
     <link rel="stylesheet" href="/style.css">
     <script src="/i18n.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
-  <body data-auth-mode="local">
-    <main id="console-shell" class="shell">
+  <body data-auth-mode="native">
+    <main id="dashboard-shell" class="shell">
       <header class="topbar">
         <button id="toggle-navigation" class="button quiet navigation-toggle" type="button" aria-label="Toggle navigation" aria-expanded="true" hidden>☰</button>
-        <a class="brand" href="/" aria-label="OpenStor local console home"><span class="brand-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="OpenStor"><rect width="64" height="64" rx="16" fill="#0b1f33"/><ellipse cx="32" cy="21" rx="17" ry="7" fill="#9ce2bf"/><path d="M15 21v10c0 3.9 7.6 7 17 7s17-3.1 17-7V21" fill="none" stroke="#9ce2bf" stroke-width="4"/><path d="M15 34v9c0 3.9 7.6 7 17 7s17-3.1 17-7v-9" fill="none" stroke="#5eb7ff" stroke-width="4"/></svg></span><span id="login-brand">Local console</span></a>
+        <a class="brand" href="/" aria-label="OpenStor Dashboard home"><span class="brand-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="OpenStor"><rect width="64" height="64" rx="16" fill="#0b1f33"/><ellipse cx="32" cy="21" rx="17" ry="7" fill="#9ce2bf"/><path d="M15 21v10c0 3.9 7.6 7 17 7s17-3.1 17-7V21" fill="none" stroke="#9ce2bf" stroke-width="4"/><path d="M15 34v9c0 3.9 7.6 7 17 7s17-3.1 17-7v-9" fill="none" stroke="#5eb7ff" stroke-width="4"/></svg></span><span id="login-brand">Dashboard</span></a>
         <div class="topbar-right">
-          <select id="console-language" aria-label="Language"><option value="zh">中文</option><option value="en">English</option></select>
+          <select id="dashboard-language" aria-label="Language"><option value="zh">中文</option><option value="en">English</option></select>
           <span id="preferences-status" role="status" aria-live="polite"></span>
           <span id="session-mode" class="readonly">● Read-only</span>
           <div id="session-actions" class="session-actions" hidden>
@@ -31,29 +31,24 @@
       <section id="login-panel" class="login-panel" aria-labelledby="login-title">
         <div id="login-eyebrow" class="eyebrow">YOUR STORAGE, LOCALLY</div>
         <h1 id="login-title">A clear view of<br>your objects.</h1>
-        <p id="login-description" class="login-description">Browse buckets, inspect objects, and download files from the alias selected in your OpenStor CLI terminal.</p>
+        <p id="login-description" class="login-description">Browse buckets, inspect objects, and download files from your signed-in storage connection.</p>
         <form id="login-form" class="login-card" method="post" action="/api/login">
-          <h2>Connect to OpenStor CLI</h2>
-          <div id="login-code-fields">
-          <label for="login-code">Login code</label>
-          <input id="login-code" name="code" type="password" autocomplete="one-time-code" spellcheck="false" required aria-describedby="code-help" placeholder="Paste the code from your terminal">
-          <p id="code-help" class="help">Use the login code printed by <code>openstor-console</code>. Your storage credentials stay in the local OpenStor CLI process.</p>
-          </div>
-          <div id="native-login-fields" hidden>
+          <h2>Sign in</h2>
+          <div id="native-login-fields">
             <label for="login-access-key">Access key</label>
-            <input id="login-access-key" name="accessKey" type="text" autocomplete="username" spellcheck="false" maxlength="128" required disabled>
+            <input id="login-access-key" name="accessKey" type="text" autocomplete="username" spellcheck="false" maxlength="128" required>
             <label for="login-secret">Secret key</label>
-            <input id="login-secret" name="secretKey" type="password" autocomplete="current-password" spellcheck="false" maxlength="128" required disabled aria-describedby="native-login-help">
+            <input id="login-secret" name="secretKey" type="password" autocomplete="current-password" spellcheck="false" maxlength="128" required aria-describedby="native-login-help">
             <p id="native-login-help" class="help">Sign in with your native IAM user. Root, service accounts and temporary credentials are not accepted.</p>
           </div>
-          <button id="login-submit" class="button primary" type="submit">Open console <span aria-hidden="true">→</span></button>
+          <button id="login-submit" class="button primary" type="submit">Sign in <span aria-hidden="true">→</span></button>
           <p id="login-status" class="notice" role="status" aria-live="polite" tabindex="-1"></p>
         </form>
-        <p id="login-footnote" class="login-footnote">Writes are disabled by default. The OpenStor CLI process must explicitly enable them.</p>
+        <p id="login-footnote" class="login-footnote">Writes are disabled by default. The dashboard process must explicitly enable them.</p>
       </section>
 
       <section id="workspace" class="workspace" aria-label="Storage browser" hidden>
-        <aside id="console-navigation" class="console-navigation" aria-label="Console navigation" hidden>
+        <aside id="dashboard-navigation" class="dashboard-navigation" aria-label="Dashboard navigation" hidden>
           <h2>Object storage</h2>
           <button id="nav-overview" type="button" class="navigation-item">Overview</button>
           <button id="nav-buckets" type="button" class="navigation-item">Buckets</button>
@@ -62,9 +57,9 @@
           <button id="nav-tasks" type="button" class="navigation-item">Tasks</button>
           <button id="nav-diagnostics" type="button" class="navigation-item">Service diagnostics</button>
           <button id="nav-account" type="button" class="navigation-item">Account & permissions</button>
-          <p class="navigation-note">One connection · local session<br>Storage validates operation permissions</p>
+          <p class="navigation-note">One connection · active session<br>Storage validates operation permissions</p>
         </aside>
-        <div class="page-heading"><h1 id="page-title">Overview</h1><span>OpenStor Local console</span></div>
+        <div class="page-heading"><h1 id="page-title">Overview</h1><span>OpenStor Dashboard</span></div>
         <section id="overview-panel" class="overview-layout" aria-label="Storage overview">
           <article class="overview-card usage-card"><h2>Usage overview</h2><p class="overview-help">Capacity summary of buckets accessible to this identity; provided by the server, not billing data.</p>
             <div class="overview-stats"><div><span>Visible bucket capacity</span><strong id="overview-capacity">—</strong></div><div><span>Listed buckets</span><strong id="overview-buckets">—</strong></div><div><span>Current session tasks</span><strong id="overview-tasks">0</strong></div></div>
@@ -74,7 +69,7 @@
           <article class="overview-card"><h2>Common actions</h2><p class="overview-help">Browse objects and prefixes, download and share. Writes must be explicitly enabled by the local process.</p><button id="overview-browse" class="button primary" type="button">Browse buckets →</button></article>
           <article class="overview-card"><h2>Connection status</h2><p id="overview-connection"></p><p class="overview-help">Monthly traffic, request trends and alerts are unavailable. View task results in Tasks.</p></article>
         </section>
-        <div class="connection-line"><span class="connection-dot" aria-hidden="true"></span><span>Connected to</span><strong id="alias-name"></strong><span class="connection-note">Local session</span></div>
+        <div class="connection-line"><span class="connection-dot" aria-hidden="true"></span><span>Connected to</span><strong id="alias-name"></strong><span class="connection-note">Active session</span></div>
         <section id="diagnostics-page" class="overview-card" hidden aria-labelledby="diagnostics-title">
           <h2 id="diagnostics-title">Server diagnostics (administrator permission required)</h2>
           <p class="overview-help">Requires admin:ServerInfo on your storage identity. Values come from the storage server. Platform, runtime and total cluster capacity are not available here.</p>
@@ -95,7 +90,7 @@
             <button id="open-create-bucket" class="button quiet sidebar-action" type="button" hidden>Create bucket</button>
             <p id="bucket-status" class="panel-status" role="status" aria-live="polite"></p>
             <nav id="bucket-list" class="bucket-list" aria-label="Choose a bucket"></nav>
-            <div class="sidebar-footer"><span class="eyebrow">ONE ALIAS · ONE SESSION</span><p>Only the alias selected at startup is available here.</p></div>
+            <div class="sidebar-footer"><span class="eyebrow">ONE IDENTITY · ONE SESSION</span><p>Only your signed-in storage identity is available here.</p></div>
           </aside>
 
           <section class="objects-panel" aria-labelledby="objects-title">
@@ -136,7 +131,7 @@
 
     <dialog id="image-preview-dialog" class="action-dialog image-preview-dialog" aria-labelledby="image-preview-title"><div class="dialog-heading"><h2 id="image-preview-title">Image preview</h2><button id="close-image-preview" class="button quiet" type="button">Close preview</button></div><p id="image-preview-status" class="help" role="status"></p><div class="image-preview-stage"><img id="image-preview" alt="" hidden></div><div class="image-preview-controls"><button id="preview-zoom-out" class="button quiet" type="button">Zoom out</button><span id="preview-zoom-label">100%</span><button id="preview-zoom-in" class="button quiet" type="button">Zoom in</button><button id="preview-zoom-reset" class="button quiet" type="button">Fit to window</button></div></dialog>
     <dialog id="rename-dialog" class="action-dialog" aria-labelledby="rename-title"><form id="rename-form"><div class="dialog-heading"><h2 id="rename-title">Rename object</h2><button id="close-rename" class="button quiet" type="button">Close</button></div><p id="rename-source" data-no-i18n></p><label for="rename-name">New file name</label><input id="rename-name" required autocomplete="off"><p class="help">Rename copies the object, then deletes the original. Existing objects are never overwritten. Avoid modifying the original concurrently.</p><p id="rename-status" class="notice" role="status"></p><div class="dialog-footer"><button id="rename-submit" class="button primary" type="submit">Confirm</button></div></form></dialog>
-    <dialog id="object-info-dialog" class="action-dialog settings-dialog" aria-labelledby="object-info-title"><div class="dialog-heading"><h2 id="object-info-title">Object details</h2><button id="close-object-info" class="button quiet" type="button">Close</button></div><dl class="object-information"><dt>Bucket</dt><dd id="object-info-bucket"></dd><dt>Full object key</dt><dd id="object-info-key"></dd><dt>Size</dt><dd id="object-info-size"></dd><dt>Modified</dt><dd id="object-info-modified"></dd><dt>ETag</dt><dd id="object-info-etag"></dd><dt>Content-Type</dt><dd id="object-info-type">—</dd></dl><label for="object-local-link">Local session download link</label><textarea id="object-local-link" readonly rows="3"></textarea><p class="help">This link requires the current local session. Use Share link for external sharing.</p><p id="object-copy-status" class="notice" role="status"></p><div class="dialog-footer settings-actions"><button id="refresh-object-info" class="button quiet" type="button">Read object information</button><button id="info-preview" class="button quiet" type="button">Preview image</button><button id="info-share" class="button quiet" type="button" hidden>Share link</button><button id="copy-object-link" class="button primary" type="button">Copy local link</button></div></dialog>
+    <dialog id="object-info-dialog" class="action-dialog settings-dialog" aria-labelledby="object-info-title"><div class="dialog-heading"><h2 id="object-info-title">Object details</h2><button id="close-object-info" class="button quiet" type="button">Close</button></div><dl class="object-information"><dt>Bucket</dt><dd id="object-info-bucket"></dd><dt>Full object key</dt><dd id="object-info-key"></dd><dt>Size</dt><dd id="object-info-size"></dd><dt>Modified</dt><dd id="object-info-modified"></dd><dt>ETag</dt><dd id="object-info-etag"></dd><dt>Content-Type</dt><dd id="object-info-type">—</dd></dl><label for="object-local-link">Session download link</label><textarea id="object-local-link" readonly rows="3"></textarea><p class="help">This link requires the current dashboard session. Use Share link for external sharing.</p><p id="object-copy-status" class="notice" role="status"></p><div class="dialog-footer settings-actions"><button id="refresh-object-info" class="button quiet" type="button">Read object information</button><button id="info-preview" class="button quiet" type="button">Preview image</button><button id="info-share" class="button quiet" type="button" hidden>Share link</button><button id="copy-object-link" class="button primary" type="button">Copy session link</button></div></dialog>
     <dialog id="settings-dialog" class="action-dialog settings-dialog" aria-labelledby="settings-title">
       <div class="dialog-heading"><h2 id="settings-title">Bucket settings</h2><button id="close-settings" class="button quiet" type="button">Close</button></div>
       <p class="dialog-description">Read and edit one complete setting at a time. Each request uses your configured identity. Bucket browsing permission is not required to enter a known bucket.</p>
@@ -150,7 +145,7 @@
         <p id="settings-scope" class="scope-line"></p>
         <p id="settings-help" class="help"></p>
         <label for="settings-document">Complete configuration</label><textarea id="settings-document" rows="12" autocomplete="off" spellcheck="false" aria-describedby="settings-help"></textarea>
-        <p class="help">The complete document is submitted as entered. Storage validates supported fields and may normalize the saved configuration. Reading over unsaved edits requires confirmation; a failed read keeps the draft. OpenStor CLI never retries a conflicting write automatically.</p>
+        <p class="help">The complete document is submitted as entered. Storage validates supported fields and may normalize the saved configuration. Reading over unsaved edits requires confirmation; a failed read keeps the draft. The dashboard never retries a conflicting write automatically.</p>
         <div class="dialog-footer settings-actions"><button id="remove-setting" class="button danger-quiet" type="button" disabled>Review removal</button><button id="save-setting" class="button primary" type="button" disabled>Review change</button></div>
       </div>
     </dialog>
@@ -175,24 +170,24 @@
 
     <dialog id="account-dialog" class="action-dialog" aria-labelledby="account-title">
       <div class="dialog-heading"><h2 id="account-title">Current account</h2><button id="close-account" class="button quiet" type="button">Close</button></div>
-      <p class="dialog-description">This local process uses the alias chosen in your terminal. Bucket summaries indicate access at the bucket root; storage checks the exact operation and its conditions.</p>
+      <p class="dialog-description">Bucket summaries indicate access at the bucket root; storage checks the exact operation and its conditions.</p>
       <p id="self-account-status" class="notice" role="status" aria-live="polite"></p>
       <p id="self-account-summary" class="scope-line"></p>
       <ul id="account-buckets" class="account-buckets"></ul>
       <p id="self-secret-help" class="help"></p>
       <form id="self-secret-form" hidden>
         <label for="new-secret">New secret key</label><input id="new-secret" type="password" autocomplete="new-password" spellcheck="false" required aria-describedby="self-secret-help">
-        <p class="help">Use 8–128 UTF-8 bytes. Your access key stays the same. After rotation, update the alias in your terminal and restart openstor-console; its old sessions cannot be reused.</p>
+        <p class="help">Use 8–128 UTF-8 bytes. Your access key stays the same. After rotation, sign in again with the new secret; previous sessions cannot be reused.</p>
         <p id="self-secret-status" class="notice" role="status" aria-live="polite" tabindex="-1"></p>
         <div class="dialog-footer"><button id="review-secret" class="button danger-quiet" type="button">Review secret rotation</button></div>
-        <div id="secret-confirmation" class="secret-confirmation" hidden><p id="secret-confirmation-help" class="dialog-description">Rotate the secret for this process's current IAM identity? This stops the console and revokes all its local sessions. Stop active transfers and deletions before continuing.</p><div class="dialog-footer settings-actions"><button id="cancel-secret" class="button quiet" type="button">Back</button><button id="confirm-secret" class="button danger" type="submit">Rotate secret and stop console</button></div></div>
+        <div id="secret-confirmation" class="secret-confirmation" hidden><p id="secret-confirmation-help" class="dialog-description">Rotate the secret for your IAM identity? This ends your dashboard sessions. Stop active transfers and deletions before continuing.</p><div class="dialog-footer settings-actions"><button id="cancel-secret" class="button quiet" type="button">Back</button><button id="confirm-secret" class="button danger" type="submit">Rotate secret</button></div></div>
       </form>
     </dialog>
 
     <dialog id="upload-dialog" class="action-dialog" aria-labelledby="upload-title">
       <form id="upload-form">
         <div class="dialog-heading"><h2 id="upload-title">Upload file</h2><button id="close-upload" class="button quiet" type="button" aria-label="Close upload">Close</button></div>
-        <p class="dialog-description">Files are uploaded through the local OpenStor CLI process; credentials remain local.</p>
+        <p class="dialog-description">Files are uploaded through the dashboard process; storage credentials remain on the server.</p>
         <label for="upload-bucket">Target bucket</label><input id="upload-bucket" type="text" autocomplete="off" spellcheck="false" required aria-describedby="upload-target-help">
         <p id="upload-target-help" class="help">Enter a known bucket name directly. Storage validates upload permission.</p>
         <div class="upload-drop-area"><label for="upload-file">Select file</label><input id="upload-file" type="file" required><p id="upload-file-summary" class="help">Select a file, then confirm the target bucket and object key.</p></div>
@@ -267,7 +262,7 @@
 
     <dialog id="archive-dialog" class="action-dialog wide-dialog" aria-labelledby="archive-title">
       <div class="dialog-heading"><h2 id="archive-title">Download as ZIP</h2><button id="close-archive" class="button quiet" type="button">Close</button></div>
-      <p id="archive-scope" class="scope-key"></p><p class="dialog-description">OpenStor CLI prepares a complete ZIP before download. <span id="archive-limit-help">Up to 1,000 objects and 5 GiB are supported.</span> The ZIP includes a manifest of original keys and versions. If any object fails, no download is offered. Closing this window keeps preparation running; use ZIP task to return. Prepared files expire automatically.</p>
+      <p id="archive-scope" class="scope-key"></p><p class="dialog-description">The dashboard prepares a complete ZIP before download. <span id="archive-limit-help">Up to 1,000 objects and 5 GiB are supported.</span> The ZIP includes a manifest of original keys and versions. If any object fails, no download is offered. Closing this window keeps preparation running; use ZIP task to return. Prepared files expire automatically.</p>
       <ol id="archive-items" class="scope-items"></ol><p id="archive-status" class="notice" role="status" aria-live="polite"></p><progress id="archive-progress" class="task-progress" hidden></progress>
       <div class="dialog-footer settings-actions"><button id="retry-archive-status" class="button quiet" type="button" hidden>Check ZIP status</button><button id="cancel-archive" class="button quiet" type="button" hidden>Cancel preparation</button><button id="start-archive" class="button primary" type="button">Prepare ZIP</button><a id="download-archive" class="button primary" target="_blank" rel="noopener" hidden>Download ZIP ↓</a></div>
     </dialog>
@@ -288,7 +283,7 @@
 
     <dialog id="stopped-credential-dialog" class="action-dialog" aria-labelledby="stopped-credential-title" aria-describedby="stopped-credential-help">
       <div class="dialog-heading"><h2 id="stopped-credential-title">Save the new credential</h2><button id="close-stopped-credential" class="button quiet" type="button">Close</button></div>
-      <p id="stopped-credential-help" class="dialog-description">Storage confirmed the change and stopped this console connection. Save this new credential now; it will be cleared when you close this window or leave the page. Verify your selected identity and restart openstor-console before continuing.</p>
+      <p id="stopped-credential-help" class="dialog-description">Storage confirmed the change and ended this dashboard session. Save this new credential now; it will be cleared when you close this window or leave the page. Sign in again with the current secret before continuing.</p>
       <div class="stopped-credential-fields"><label for="stopped-result-access">Access key</label><input id="stopped-result-access" readonly autocomplete="off" spellcheck="false"><label for="stopped-result-secret">Secret key</label><input id="stopped-result-secret" type="password" readonly autocomplete="off" spellcheck="false"></div>
       <div class="dialog-footer settings-actions"><button id="reveal-stopped-secret" class="button quiet" type="button">Show secret</button><button id="dismiss-stopped-secret" class="button primary" type="button">I saved it — clear credential</button></div>
     </dialog>

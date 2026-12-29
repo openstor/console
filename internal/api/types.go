@@ -1,8 +1,8 @@
 // Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
 
-// Package consoleapi defines the storage boundary used by the local console,
-// without filesystem access or CLI configuration. Existing credentials never
-// cross it; generated IAM credentials are returned only by their creation call.
+// Package api defines the storage boundary used by the dashboard, without
+// filesystem access or CLI configuration. Existing credentials never cross it;
+// generated IAM credentials are returned only by their creation call.
 package api
 
 import (
@@ -50,7 +50,7 @@ type Account struct {
 	Buckets []AccountBucket `json:"buckets"`
 }
 
-// Backend performs each request using the startup-selected user's identity.
+// Backend performs each request using the authenticated user's identity.
 // These methods only read storage and cannot select another local alias.
 type Backend interface {
 	ListBuckets(context.Context) ([]Bucket, error)

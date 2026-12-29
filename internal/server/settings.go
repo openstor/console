@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -42,7 +41,7 @@ func (s *Server) serveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if sess.runtime.writer == nil {
-			writeError(w, 403, "writes_disabled", "Restart openstor-console with writes explicitly enabled to change settings.")
+			writeError(w, 403, "writes_disabled", "Restart dashboard with writes explicitly enabled to change settings.")
 			return
 		}
 	}
@@ -110,49 +109,26 @@ func validSettingRevision(revision string) bool {
 // Mutations acquire their slots and enter the wait group under the same lock
 // used by Close. Rotation reserves every write slot, so it cannot invalidate
 // the identity while an object write or its multipart cleanup is in progress.
-func (s *Server) startSettingsWrite(w http.ResponseWriter, sess *session, rotate bool) bool {
+func (s *Server) startSettingsWrite(w http.ResponseWriter, sess *session) bool {
 	s.mu.Lock()
-	if s.closed || s.rotating || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] || sess.ctx.Err() != nil {
+	if s.closed || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] || sess.ctx.Err() != nil {
 		s.mu.Unlock()
-		writeError(w, 409, "credential_change_pending", "This connection is ending. Restart openstor-console before writing again.")
+		writeError(w, 409, "credential_change_pending", "This connection is ending. Restart dashboard before writing again.")
 		return false
 	}
-	n := 1
-	if rotate {
-		n = cap(s.writeSlots)
+	if err := tryAcquire(sess.ctx, s.writeSlots); err != nil {
+		s.mu.Unlock()
+		writeSlotError(w, err)
+		return false
 	}
-	for i := 0; i < n; i++ {
-		if err := tryAcquire(sess.ctx, s.writeSlots); err != nil {
-			for j := 0; j < i; j++ {
-				<-s.writeSlots
-			}
-			s.mu.Unlock()
-			if rotate {
-				writeError(w, 409, "active_tasks", "Complete or cancel active storage writes before changing the account secret.")
-			} else {
-				writeSlotError(w, err)
-			}
-			return false
-		}
-	}
-	s.rotating = rotate && s.nativeLogin == nil
 	s.workers.Add(1)
 	s.mu.Unlock()
 	return true
 }
 
-func (s *Server) finishSettingsWrite(rotate bool) {
-	n := 1
-	if rotate {
-		n = cap(s.writeSlots)
-	}
+func (s *Server) finishSettingsWrite() {
 	s.mu.Lock()
-	for i := 0; i < n; i++ {
-		<-s.writeSlots
-	}
-	if rotate {
-		s.rotating = false
-	}
+	<-s.writeSlots
 	s.mu.Unlock()
 	s.workers.Done()
 }
@@ -174,13 +150,13 @@ func (s *Server) saveBucketSetting(w http.ResponseWriter, r *http.Request, sess 
 		writeError(w, 400, "invalid_input", "Confirm a complete configuration and its current revision for one exact bucket.")
 		return
 	}
-	if !s.startSettingsWrite(w, sess, false) {
+	if !s.startSettingsWrite(w, sess) {
 		return
 	}
 	// The backend mutation is complete. Release its reservation before flushing
 	// the reply so a client that receives it can immediately rotate its secret.
 	setting, err := func() (api.BucketSetting, error) {
-		defer s.finishSettingsWrite(false)
+		defer s.finishSettingsWrite()
 		return sess.runtime.settings.SaveBucketSetting(r.Context(), args.Bucket, args.Kind, args.Document, args.Revision, args.Remove)
 	}()
 	if err != nil {
@@ -206,43 +182,6 @@ func (s *Server) rotateOwnSecret(w http.ResponseWriter, r *http.Request, sess *s
 		writeError(w, 400, "invalid_input", "Confirm an account secret between 8 and 128 UTF-8 bytes.")
 		return
 	}
-	if s.nativeLogin != nil {
-		s.rotateNativeSecret(w, r, sess, args.NewSecret)
-		args.NewSecret = ""
-		return
-	}
-	if !s.startSettingsWrite(w, sess, true) {
-		return
-	}
-	defer s.finishSettingsWrite(true)
-	err := sess.runtime.settings.RotateOwnSecret(r.Context(), args.NewSecret)
+	s.rotateNativeSecret(w, r, sess, args.NewSecret)
 	args.NewSecret = ""
-	if err != nil {
-		var apiError *api.Error
-		if errors.As(err, &apiError) && apiError != nil && apiError.Code != "outcome_unknown" {
-			status := apiError.Status
-			if status < 400 || status > 599 {
-				status = http.StatusBadGateway
-			}
-			writeJSON(w, status, struct {
-				*api.Error
-				RestartRequired bool `json:"restartRequired"`
-			}{apiError, false})
-			return
-		}
-		// Even a broken browser connection must retire the old credentials.
-		// Close is deferred until the acknowledgement has been flushed.
-		defer s.Close()
-		writeJSON(w, 502, struct {
-			Code            string `json:"code"`
-			Message         string `json:"message"`
-			RestartRequired bool   `json:"restartRequired"`
-		}{"outcome_unknown", "The secret change may have completed. Update the alias in your terminal and restart openstor-console before continuing.", true})
-		return
-	}
-	defer s.Close()
-	writeJSON(w, 200, struct {
-		RestartRequired bool   `json:"restartRequired"`
-		Outcome         string `json:"outcome"`
-	}{true, "confirmed"})
 }

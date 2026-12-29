@@ -23,9 +23,6 @@ type backendLifetime struct {
 }
 
 func (r sessionRuntime) retain() bool {
-	if r.lifetime == nil {
-		return true
-	}
 	l := r.lifetime
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -37,9 +34,6 @@ func (r sessionRuntime) retain() bool {
 }
 
 func (r sessionRuntime) release() {
-	if r.lifetime == nil {
-		return
-	}
 	l := r.lifetime
 	l.mu.Lock()
 	l.refs--
@@ -51,9 +45,6 @@ func (r sessionRuntime) release() {
 }
 
 func (r sessionRuntime) retire() {
-	if r.lifetime == nil {
-		return
-	}
 	l := r.lifetime
 	l.mu.Lock()
 	l.retired = true
@@ -74,17 +65,14 @@ func (l *backendLifetime) takeCleanupLocked() func() {
 }
 
 func (s *Server) newSessionRuntime(ctx context.Context, credentials NativeCredentials) (sessionRuntime, error) {
-	runtime := sessionRuntime{backend: s.backend, writer: s.writer, settings: s.settings, preferences: s.preferences}
-	if s.backendFactory == nil && s.nativeLogin == nil {
-		return runtime, nil
-	}
+	var runtime sessionRuntime
 	if err := tryAcquire(ctx, s.loginSlots); err != nil {
 		return sessionRuntime{}, err
 	}
 	defer func() { <-s.loginSlots }()
 	// Register pending creation before Close can start draining owned clients.
 	s.mu.Lock()
-	if s.closed || s.rotating || ctx.Err() != nil {
+	if s.closed || ctx.Err() != nil {
 		s.mu.Unlock()
 		return sessionRuntime{}, errors.New("session creation unavailable")
 	}
@@ -93,19 +81,15 @@ func (s *Server) newSessionRuntime(ctx context.Context, credentials NativeCreden
 	var backend api.Backend
 	var cleanup func()
 	var err error
-	if s.nativeLogin != nil {
-		var connection NativeConnection
-		authCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		connection, err = s.nativeLogin(authCtx, credentials)
-		credentials.SecretKey = ""
-		if err == nil && authCtx.Err() != nil {
-			err = authCtx.Err()
-		}
-		backend, cleanup, runtime.identity, runtime.verify = connection.Backend, connection.Cleanup, connection.Identity, connection.Verify
-	} else {
-		backend, cleanup, err = s.backendFactory(ctx)
+	var connection NativeConnection
+	authCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	connection, err = s.nativeLogin(authCtx, credentials)
+	credentials.SecretKey = ""
+	if err == nil && authCtx.Err() != nil {
+		err = authCtx.Err()
 	}
+	backend, cleanup, runtime.identity, runtime.verify = connection.Backend, connection.Cleanup, connection.Identity, connection.Verify
 	accepted := false
 	defer func() {
 		if !accepted {
@@ -124,14 +108,12 @@ func (s *Server) newSessionRuntime(ctx context.Context, credentials NativeCreden
 	if err := ctx.Err(); err != nil {
 		return sessionRuntime{}, err
 	}
-	if s.nativeLogin != nil {
-		if runtime.verify == nil {
-			return sessionRuntime{}, errors.New("native connection does not support identity revalidation")
-		}
-		_, identityErr := hex.DecodeString(runtime.identity)
-		if len(runtime.identity) != 64 || identityErr != nil {
-			return sessionRuntime{}, errors.New("authentication returned an invalid principal identity")
-		}
+	if runtime.verify == nil {
+		return sessionRuntime{}, errors.New("native connection does not support identity revalidation")
+	}
+	_, identityErr := hex.DecodeString(runtime.identity)
+	if len(runtime.identity) != 64 || identityErr != nil {
+		return sessionRuntime{}, errors.New("authentication returned an invalid principal identity")
 	}
 	runtime.backend = backend
 	runtime.writer = nil

@@ -9,11 +9,7 @@ import (
 
 func TestRegisteredRangeDownloadUsesAuthenticatedRoute(t *testing.T) {
 	b := &rangeFake{size: 10}
-	s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { drainOwnedClients(t, s) })
+	s := newTestServer(t, b, false, nil)
 	cookie, _ := signIn(t, s)
 	for _, tc := range []struct {
 		method, rangeHeader string
@@ -26,7 +22,7 @@ func TestRegisteredRangeDownloadUsesAuthenticatedRoute(t *testing.T) {
 		{"HEAD", "bytes=2-4", true, 200, ""},
 		{"POST", "bytes=2-4", true, 405, ""},
 	} {
-		r := httptest.NewRequest(tc.method, testOrigin+"/api/download?bucket=bucket&key=key&versionId=null", nil)
+		r := testRequest(tc.method, "/api/download?bucket=bucket&key=key&versionId=null", "", nil)
 		r.Header.Set("Range", tc.rangeHeader)
 		if tc.cookie {
 			r.AddCookie(cookie)
@@ -50,13 +46,9 @@ func TestRegisteredRangeDownloadUsesAuthenticatedRoute(t *testing.T) {
 
 func TestRegisteredDownloadIgnoresIfRangeWithoutRange(t *testing.T) {
 	// A plain backend intentionally has no optional RangeBackend implementation.
-	s, err := New(Config{Backend: &fakeBackend{}, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { drainOwnedClients(t, s) })
+	s := newTestServer(t, &fakeBackend{}, false, nil)
 	cookie, _ := signIn(t, s)
-	r := httptest.NewRequest("GET", testOrigin+"/api/download?bucket=bucket&key=key", nil)
+	r := testRequest("GET", "/api/download?bucket=bucket&key=key", "", nil)
 	r.AddCookie(cookie)
 	r.Header.Set("If-Range", "\"unrelated-etag\"")
 	w := httptest.NewRecorder()
@@ -67,11 +59,7 @@ func TestRegisteredDownloadIgnoresIfRangeWithoutRange(t *testing.T) {
 }
 
 func TestRegisteredRangeDownloadRetainsIfRange(t *testing.T) {
-	s, err := New(Config{Backend: &rangeFake{size: 10}, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { drainOwnedClients(t, s) })
+	s := newTestServer(t, &rangeFake{size: 10}, false, nil)
 	cookie, _ := signIn(t, s)
 	for _, tc := range []struct {
 		etag   string
@@ -80,7 +68,7 @@ func TestRegisteredRangeDownloadRetainsIfRange(t *testing.T) {
 	}{
 		{"\"etag\"", 206, "234"}, {"\"different\"", 200, "0123456789"},
 	} {
-		r := httptest.NewRequest("GET", testOrigin+"/api/download?bucket=bucket&key=key", nil)
+		r := testRequest("GET", "/api/download?bucket=bucket&key=key", "", nil)
 		r.AddCookie(cookie)
 		r.Header.Set("Range", "bytes=2-4")
 		r.Header.Set("If-Range", tc.etag)
@@ -94,13 +82,9 @@ func TestRegisteredRangeDownloadRetainsIfRange(t *testing.T) {
 
 func TestRegisteredDownloadIgnoresUnsupportedRangeUnit(t *testing.T) {
 	// A plain backend intentionally has no optional RangeBackend implementation.
-	s, err := New(Config{Backend: &fakeBackend{}, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { drainOwnedClients(t, s) })
+	s := newTestServer(t, &fakeBackend{}, false, nil)
 	cookie, _ := signIn(t, s)
-	r := httptest.NewRequest("GET", testOrigin+"/api/download?bucket=bucket&key=key", nil)
+	r := testRequest("GET", "/api/download?bucket=bucket&key=key", "", nil)
 	r.AddCookie(cookie)
 	r.Header.Set("Range", "items=0-1")
 	r.Header.Set("If-Range", "\"unrelated-etag\"")
@@ -129,13 +113,9 @@ func TestRegisteredDownloadEvaluatesConditionsAfterEmptyField(t *testing.T) {
 	} {
 		t.Run(tc.header+strings.Join(tc.values, ","), func(t *testing.T) {
 			b := &rangeFake{size: 10, etag: "etag"}
-			s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { drainOwnedClients(t, s) })
+			s := newTestServer(t, b, false, nil)
 			cookie, _ := signIn(t, s)
-			r := httptest.NewRequest("GET", testOrigin+"/api/download?bucket=bucket&key=key", nil)
+			r := testRequest("GET", "/api/download?bucket=bucket&key=key", "", nil)
 			r.AddCookie(cookie)
 			for _, value := range tc.values {
 				r.Header.Add(tc.header, value)
@@ -166,13 +146,9 @@ func TestRegisteredDownloadRangeEmptyMembers(t *testing.T) {
 	} {
 		t.Run(strings.Join(tc.values, ","), func(t *testing.T) {
 			b := &rangeFake{size: 10}
-			s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { drainOwnedClients(t, s) })
+			s := newTestServer(t, b, false, nil)
 			cookie, _ := signIn(t, s)
-			r := httptest.NewRequest("GET", testOrigin+"/api/download?bucket=bucket&key=key", nil)
+			r := testRequest("GET", "/api/download?bucket=bucket&key=key", "", nil)
 			r.AddCookie(cookie)
 			for _, value := range tc.values {
 				r.Header.Add("Range", value)

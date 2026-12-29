@@ -54,10 +54,10 @@ func (s *Server) createNativeServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	relation.AffectedAccessKeys = append([]string(nil), relation.AffectedAccessKeys...)
-	if !s.startSettingsWrite(w, sess, false) {
+	if !s.startSettingsWrite(w, sess) {
 		return
 	}
-	defer s.finishSettingsWrite(false)
+	defer s.finishSettingsWrite()
 	generated := args.SecretKey == ""
 	result, err := backend.IAMCreateRelationshipServiceAccount(r.Context(), args, relation)
 	args.SecretKey = ""

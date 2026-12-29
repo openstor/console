@@ -244,7 +244,7 @@ func (s *Server) newArchive(w http.ResponseWriter, r *http.Request, sess *sessio
 		return
 	}
 	s.mu.Lock()
-	if s.closed || s.rotating || sess.ctx.Err() != nil {
+	if s.closed || sess.ctx.Err() != nil {
 		s.mu.Unlock()
 		writeError(w, 409, "connection_ending", "This connection is ending.")
 		return
@@ -398,7 +398,7 @@ func (s *Server) prepareArchive(task *archiveTask, reader api.ReferenceBackend, 
 		failure = task.ctx.Err()
 		return
 	}
-	file, err := os.CreateTemp(s.archiveDir, "openstor-console-archive-*.zip")
+	file, err := os.CreateTemp(s.archiveDir, "openstor-dashboard-archive-*.zip")
 	if err != nil {
 		failure = errors.New("archive temporary storage unavailable")
 		return

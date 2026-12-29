@@ -8,9 +8,9 @@
     "nav-favorites", "favorites-page", "favorite-list", "object-info-dialog", "object-info-title", "close-object-info", "object-info-bucket", "object-info-key", "object-info-size", "object-info-modified", "object-info-etag", "object-local-link", "object-copy-status", "copy-object-link",
     "upload-selection", "upload-selected-name", "upload-selected-size", "remove-upload-file",
     "bucket-directory", "bucket-detail-navigation", "directory-create", "directory-account", "bucket-search", "directory-refresh", "directory-status", "directory-body", "directory-count", "back-to-buckets", "bucket-files-tab", "bucket-settings-tab", "bucket-refresh", "upload-file-summary",
-    "console-shell", "console-navigation", "toggle-navigation", "nav-overview", "nav-buckets", "nav-tasks", "nav-account", "page-title", "overview-panel", "storage-browser", "task-page", "task-empty", "overview-capacity", "overview-buckets", "overview-tasks", "overview-status", "overview-connection", "recent-buckets", "overview-browse",
-    "login-panel", "login-form", "login-code", "login-submit", "login-status",
- "login-code-fields", "native-login-fields", "login-access-key", "login-secret", "login-description", "login-brand", "login-eyebrow", "login-footnote",
+    "dashboard-shell", "dashboard-navigation", "toggle-navigation", "nav-overview", "nav-buckets", "nav-tasks", "nav-account", "page-title", "overview-panel", "storage-browser", "task-page", "task-empty", "overview-capacity", "overview-buckets", "overview-tasks", "overview-status", "overview-connection", "recent-buckets", "overview-browse",
+    "login-panel", "login-form", "login-submit", "login-status",
+ "native-login-fields", "login-access-key", "login-secret", "login-description", "login-brand", "login-eyebrow", "login-footnote",
     "workspace", "session-actions", "alias-name", "refresh", "logout",
     "bucket-list", "bucket-count", "bucket-status", "objects-title", "bucket-created",
     "parent-prefix", "prefix-form", "prefix-input", "prefix-submit", "root-prefix",
@@ -293,7 +293,7 @@
     } catch (error) {
       if (!currentRequest("diagnostics", request) || error.name === "AbortError" || expired(error)) return;
       const messages = {
-        403: "Your storage identity lacks admin:ServerInfo permission. Other console features remain available.",
+        403: "Your storage identity lacks admin:ServerInfo permission. Other dashboard features remain available.",
         501: "Server diagnostics are unavailable with this backend.",
         502: "The storage server returned an invalid diagnostics response. Try refreshing.",
       };
@@ -368,7 +368,7 @@
   let settingDraft = null;
   let pendingSettingRead = null;
   let selfAccount = null;
-  let consoleStopped = false;
+  let dashboardStopped = false;
   let rotationInFlight = false;
   let bucketAction = "create";
   let versionLocation = null;
@@ -389,27 +389,26 @@
 
   const oidcLogin = document.body?.dataset?.authMode === "oidc";
   const nativeLogin = document.body?.dataset?.authMode === "native";
-  elements["login-code-fields"].hidden = nativeLogin || oidcLogin;
   elements["native-login-fields"].hidden = !nativeLogin;
-  elements["login-code"].required = !nativeLogin && !oidcLogin;
+  elements["login-access-key"].required = nativeLogin;
+  elements["login-secret"].required = nativeLogin;
   if (oidcLogin) {
-    elements["login-access-key"].required = false;
-    elements["login-secret"].required = false;
+    elements["login-access-key"].disabled = true;
+    elements["login-secret"].disabled = true;
     setText("login-description", "Sign in through your identity provider.");
     setText("login-submit", "Sign in with identity provider");
   }
   if (nativeLogin) {
-    setText("login-brand", "Storage console");
+    setText("login-brand", "Storage dashboard");
     setText("login-eyebrow", "YOUR STORAGE");
     setText("login-footnote", "Read-only access. Your storage permissions apply to every operation.");
     setText("login-description", "Sign in to the configured storage server with your own IAM credentials.");
   }
   function clearLoginCredentials() {
-    elements["login-code"].value = "";
     elements["login-access-key"].value = "";
     elements["login-secret"].value = "";
   }
-  function focusLogin() { elements[oidcLogin ? "login-submit" : nativeLogin ? "login-access-key" : "login-code"].focus(); }
+  function focusLogin() { elements[oidcLogin ? "login-submit" : "login-access-key"].focus(); }
 
   class APIError extends Error {
     constructor(status, code, message, restartRequired, loginRequired) {
@@ -426,10 +425,9 @@
   }
 
   function updateBusy() {
-    elements["login-submit"].disabled = consoleStopped || requests.has("login") || requests.has("session");
-    elements["login-code"].disabled = consoleStopped || nativeLogin || oidcLogin;
- elements["login-access-key"].disabled = consoleStopped || !nativeLogin || requests.has("login");
- elements["login-secret"].disabled = consoleStopped || !nativeLogin || requests.has("login");
+    elements["login-submit"].disabled = dashboardStopped || requests.has("login") || requests.has("session");
+    elements["login-access-key"].disabled = dashboardStopped || oidcLogin || requests.has("login");
+    elements["login-secret"].disabled = dashboardStopped || oidcLogin || requests.has("login");
     // Refresh is also the way to stop and restart a slow read request.
     elements.refresh.disabled = !state.authenticated || requests.has("logout");
     elements.logout.disabled = requests.has("logout");
@@ -510,7 +508,7 @@
       });
     } catch (error) {
       if (error.name === "AbortError") throw error;
-      throw new APIError(0, "NetworkError", "Unable to reach the local OpenStor CLI console. Check that OpenStor CLI is still running.");
+      throw new APIError(0, "NetworkError", "Unable to reach the OpenStor Dashboard. Check that the dashboard process is still running.");
     }
     if (response.status === 204) return null;
     let data;
@@ -518,7 +516,7 @@
       data = await response.json();
     } catch (error) {
       if (error.name === "AbortError") throw error;
-      throw new APIError(response.status, "InvalidResponse", "The local console returned an unexpected response. Try refreshing.");
+      throw new APIError(response.status, "InvalidResponse", "The dashboard returned an unexpected response. Try refreshing.");
     }
     if (!response.ok) {
       throw new APIError(response.status, data?.code || "RequestFailed", data?.message || "The request could not be completed.", data?.restartRequired, data?.loginRequired);
@@ -528,9 +526,9 @@
 
   function showLogin(message = "") {
     if (rotationInFlight) {
-      consoleStopped = true;
+      dashboardStopped = true;
       rotationInFlight = false;
-      message = "The secret rotation response was interrupted. Verify which secret works in your terminal, update the alias, and restart openstor-console. This request will not be repeated.";
+      message = "The secret rotation response was interrupted. Verify which secret works and sign in again with the current secret. This request will not be repeated.";
     }
     const interrupted = [...tasks.values()].some(task => !task.expired && !terminalStates.has(task.job.status));
     state.epoch += 1;
@@ -550,9 +548,9 @@
     bucketsLoaded = false;
     elements["bucket-search"].value = "";
     recentBuckets = [];
-    elements["console-navigation"].hidden = true;
+    elements["dashboard-navigation"].hidden = true;
     elements["toggle-navigation"].hidden = true;
-    elements["console-shell"].classList.remove("connected");
+    elements["dashboard-shell"].classList.remove("connected");
     selectedKeys.clear();
     tasks.clear();
     clearedTasks.clear();
@@ -592,19 +590,19 @@
     setText("alias-name", "");
     setText("login-status", `${message}${interrupted ? " An active task was interrupted. Completed writes are not rolled back; check the affected objects before retrying." : ""}`.trim());
     updateBusy();
-    if (consoleStopped) elements["login-status"].focus();
+    if (dashboardStopped) elements["login-status"].focus();
   }
 
   function expired(error) {
     if (error.status !== 401 && !(error.status === 403 && error.code === "invalid_csrf")) return false;
-    showLogin(oidcLogin ? "Your identity provider session has expired. Sign in again." : nativeLogin ? "Your session has expired or changed. Sign in again with your IAM credentials." : error.code === "invalid_csrf" ? "Your local session has changed. Enter the login code from your OpenStor CLI terminal to reconnect." : "Your session has expired. Enter the login code from your OpenStor CLI terminal to reconnect.");
+    showLogin(oidcLogin ? "Your identity provider session has expired. Sign in again." : "Your session has expired or changed. Sign in again with your IAM credentials.");
     focusLogin();
     return true;
   }
 
   function acceptSession(session) {
     if (!session || typeof session.alias !== "string" || typeof session.csrfToken !== "string" || typeof session.readOnly !== "boolean") {
-      throw new APIError(0, "InvalidSession", "The local console returned an invalid session.");
+      throw new APIError(0, "InvalidSession", "The dashboard returned an invalid session.");
     }
     state.epoch += 1;
     abortAll();
@@ -620,9 +618,9 @@
     elements["session-actions"].hidden = false;
     setText("alias-name", state.alias);
     setText("login-status", "");
-    elements["console-navigation"].hidden = false;
+    elements["dashboard-navigation"].hidden = false;
     elements["toggle-navigation"].hidden = false;
-    elements["console-shell"].classList.add("connected");
+    elements["dashboard-shell"].classList.add("connected");
     showPage("overview");
     renderMode();
     renderLocation();
@@ -637,7 +635,7 @@
     elements["selection-header"].hidden = !canSelectObjects();
     elements["objects-body"].closest("table").classList.toggle("writable", canSelectObjects());
     updateFeatures();
-    setText("workspace-footnote", `${state.readOnly ? "Read-only browsing." : "Writes enabled by the local OpenStor CLI process."} Downloads use your browser’s download manager. Download errors open in a separate tab.`);
+    setText("workspace-footnote", `${state.readOnly ? "Read-only browsing." : "Writes enabled by the dashboard process."} Downloads use your browser’s download manager. Download errors open in a separate tab.`);
   }
 
   function formatSize(size) {
@@ -912,7 +910,7 @@
       const page = await api(`/api/objects?${parameters.toString()}`, {}, request);
       if (!currentRequest("objects", request) || state.bucket !== bucket || state.prefix !== prefix) return;
       if (!page || !Array.isArray(page.entries) || page.entries.some(entry => !entry || typeof entry.key !== "string")) {
-        throw new APIError(0, "InvalidPage", "The local console returned an invalid object page.");
+        throw new APIError(0, "InvalidPage", "The dashboard returned an invalid object page.");
       }
       const combined = append ? state.entries.concat(page.entries) : page.entries;
       state.entries = [...new Map(combined.map(entry => [`${entry.isPrefix ? "prefix" : "object"}:${entry.key}`, entry])).values()];
@@ -930,7 +928,7 @@
       elements["objects-status"].classList.add("error");
       setText("objects-status", error.message);
       if (!append) {
-        showEmpty(error.status === 403 ? "Access restricted" : "Objects unavailable", error.status === 403 ? "You do not have permission to list this location. Try a permitted prefix." : "Check the local OpenStor CLI process and try again.", true);
+        showEmpty(error.status === 403 ? "Access restricted" : "Objects unavailable", error.status === 403 ? "You do not have permission to list this location. Try a permitted prefix." : "Check the dashboard process and try again.", true);
       }
     } finally {
       finishRequest("objects", request);
@@ -946,7 +944,7 @@
       const result = await api("/api/buckets", {}, request);
       if (!currentRequest("buckets", request)) return;
       if (!result || !Array.isArray(result.buckets) || result.buckets.some(bucket => !bucket || typeof bucket.name !== "string")) {
-        throw new APIError(0, "InvalidBuckets", "The local console returned an invalid bucket list.");
+        throw new APIError(0, "InvalidBuckets", "The dashboard returned an invalid bucket list.");
       }
       bucketsLoaded = true;
       state.buckets = result.buckets;
@@ -966,7 +964,7 @@
         renderBuckets();
         renderLocation();
         setText("objects-status", "");
-        showEmpty("No buckets available", "No buckets were returned for the selected alias and identity.");
+        showEmpty("No buckets available", "No buckets were returned for the signed-in identity.");
       }
     } catch (error) {
       if (!currentRequest("buckets", request) || error.name === "AbortError") return;
@@ -975,7 +973,7 @@
       if (state.bucket) {
         loadObjects(false);
       } else {
-        showEmpty(error.status === 403 ? "Access restricted" : "Buckets unavailable", "Use Refresh to retry the bucket list. OpenStor CLI uses the identity configured for this alias.");
+        showEmpty(error.status === 403 ? "Access restricted" : "Buckets unavailable", "Use Refresh to retry the bucket list. The dashboard uses your signed-in storage identity.");
       }
     } finally {
       if (currentRequest("buckets", request)) renderDirectory();
@@ -1045,10 +1043,10 @@
         return;
       }
       if (!session || session.alias !== state.alias || session.csrfToken !== state.csrfToken) {
-        throw new APIError(401, "SessionChanged", "The local session has changed.");
+        throw new APIError(401, "SessionChanged", "The session has changed.");
       }
       if (!downloadWindow) {
-        throw new APIError(0, "PopupBlocked", "Allow pop-ups for this local console, then try the download again.");
+        throw new APIError(0, "PopupBlocked", "Allow pop-ups for this dashboard, then try the download again.");
       }
       const parameters = new URLSearchParams({ bucket, key });
       if (versionId !== undefined) parameters.set("versionId", versionId);
@@ -1076,7 +1074,7 @@
     if (!job || typeof job.id !== "string" || !job.id || !["upload", "delete"].includes(job.kind) ||
       !jobStates.has(job.status) || typeof job.bucket !== "string" ||
       (job.items !== undefined && (!Array.isArray(job.items) || job.items.some(item => !item || typeof item.key !== "string" || !itemStates.has(item.status))))) {
-      throw new APIError(0, "InvalidJob", "The console returned an invalid task status. Check the object list before retrying a write.");
+      throw new APIError(0, "InvalidJob", "The dashboard returned an invalid task status. Check the object list before retrying a write.");
     }
     return job.kind === "delete" && job.count === 0 && job.items === undefined ? { ...job, items: [] } : job;
   }
@@ -1156,7 +1154,7 @@
   function statusLabel(task) {
     if (task.expired) return "Task record expired · outcome unavailable";
     const labels = { waiting: "Waiting for file", planning: "Building deletion plan", ready: "Awaiting confirmation", running: "Running", succeeded: "Succeeded", failed: "Failed", partial: "Partially completed", canceled: "Canceled" };
-    if (task.xhr) return task.sendProgress === 100 ? "File sent · awaiting storage result" : "Sending file to OpenStor CLI";
+    if (task.xhr) return task.sendProgress === 100 ? "File sent · awaiting storage result" : "Sending file to the dashboard";
     return labels[task.job.status] || "Unknown status";
   }
 
@@ -1215,7 +1213,7 @@
         progress.className = "task-progress";
         progress.max = 100;
         progress.value = task.sendProgress;
-        progress.setAttribute("aria-label", "File transfer from browser to OpenStor CLI; storage completion is shown separately");
+        progress.setAttribute("aria-label", "File transfer from browser to dashboard; storage completion is shown separately");
         card.append(progress);
       }
       const message = document.createElement("p");
@@ -1640,13 +1638,13 @@
       const setting = await api(`/api/bucket-settings?${parameters}`, {}, request);
       if (!currentRequest("setting-read", request) || !elements["settings-dialog"].open) return;
       if (!setting || setting.bucket !== bucket || setting.kind !== kind || !["json", "xml"].includes(setting.format) || typeof setting.document !== "string" || typeof setting.exists !== "boolean") {
-        throw new APIError(0, "InvalidSetting", "The local console returned an invalid setting. No change can be submitted.");
+        throw new APIError(0, "InvalidSetting", "The dashboard returned an invalid setting. No change can be submitted.");
       }
       loadedSetting = { ...setting, blocked: false };
       elements["settings-document"].value = setting.document;
       elements["settings-editor"].hidden = false;
       setText("settings-scope", `${settingLabels[kind]} · ${bucket} · ${setting.format.toUpperCase()} · ${setting.exists ? "configuration present" : "no stored configuration"}`);
-      const viewOnly = state.readOnly ? "This console is read-only." : !canWriteSetting() ? "The server did not provide conditional update support and a valid revision. Changes are unavailable." : "Saving requires this exact configuration revision; a concurrent change is rejected.";
+      const viewOnly = state.readOnly ? "This dashboard is read-only." : !canWriteSetting() ? "The server did not provide conditional update support and a valid revision. Changes are unavailable." : "Saving requires this exact configuration revision; a concurrent change is rejected.";
       const versionHelp = kind === "versioning" ? " Versioning suspension keeps existing versions; it does not return the bucket to its never-enabled state." : "";
       const absentHelp = !setting.exists ? ` No stored configuration is present. Enter the complete ${setting.format.toUpperCase()} document to create one.` : "";
       setText("settings-help", `${viewOnly}${versionHelp}${absentHelp}`);
@@ -1727,7 +1725,7 @@
       if (!setting || setting.bucket !== draft.bucket || setting.kind !== draft.kind ||
         setting.format !== (draft.kind === "policy" ? "json" : "xml") || typeof setting.document !== "string" ||
         typeof setting.exists !== "boolean" || setting.exists === draft.remove || setting.conditional !== true || typeof setting.revision !== "string" || !/^[a-f0-9]{64}$/.test(setting.revision)) {
-        throw new APIError(0, "InvalidSetting", "The local console returned an unexpected update response. Its outcome is unknown.");
+        throw new APIError(0, "InvalidSetting", "The dashboard returned an unexpected update response. Its outcome is unknown.");
       }
       loadedSetting = { ...setting, blocked: false };
       elements["settings-document"].value = setting.document;
@@ -1805,7 +1803,7 @@
       setText("self-account-summary", `${labels[account.kind]} · ${account.status === "unknown" ? "status unavailable" : account.status}`);
       setText("self-account-status", "");
       elements["self-secret-form"].hidden = !canRotateSecret();
-      const message = state.readOnly ? "This local console is read-only. Secret rotation is disabled." : account.kind === "unknown" || account.status === "unknown" ? "This server does not provide safe current-identity discovery. Secret rotation is unavailable; bucket browsing remains independent." : account.kind !== "iam" ? "This identity cannot rotate its secret here. Manage root, temporary, service, and directory credentials through their respective owner or identity provider." : !canRotateSecret() ? "The storage server does not permit secret rotation for this identity." : nativeLogin ? "Changing your secret ends all your sessions on this console. Other users remain signed in." : "Secret rotation changes only this IAM user's secret and preserves its account status. OpenStor CLI does not write the new secret to your alias file.";
+      const message = state.readOnly ? "This dashboard is read-only. Secret rotation is disabled." : account.kind === "unknown" || account.status === "unknown" ? "This server does not provide safe current-identity discovery. Secret rotation is unavailable; bucket browsing remains independent." : account.kind !== "iam" ? "This identity cannot rotate its secret here. Manage root, temporary, service, and directory credentials through their respective owner or identity provider." : !canRotateSecret() ? "The storage server does not permit secret rotation for this identity." : nativeLogin ? "Changing your secret ends all your sessions on this dashboard. Other users remain signed in." : "Secret rotation changes only this IAM user's secret and preserves its account status. The dashboard does not store the new secret in your browser.";
       setText("self-secret-help", message);
     } catch (error) {
       if (!currentRequest("self-account", request) || error.name === "AbortError") return;
@@ -1828,9 +1826,9 @@
       updateBusy();
       return;
     }
-    consoleStopped = true;
+    dashboardStopped = true;
     rotationInFlight = false;
-    showLogin(confirmed ? "The storage server confirmed secret rotation. All local sessions have ended. Update this alias's secret in your terminal and restart openstor-console." : "The secret rotation outcome is unknown. This console has stopped using the old identity. Verify which secret works in your terminal, update the alias, and restart openstor-console. Do not repeat this request automatically.");
+    showLogin(confirmed ? "The storage server confirmed secret rotation. All of your sessions have ended. Sign in again with the new secret." : "The secret rotation outcome is unknown. The dashboard has stopped using the old credentials. Verify which secret works and sign in again with the current secret. Do not repeat this request automatically.");
     setText("session-mode", "● Restart required");
     updateBusy();
   }
@@ -1851,7 +1849,7 @@
     clearSecret();
     const request = beginRequest("secret-write");
     rotationInFlight = true;
-    setText("self-secret-status", nativeLogin ? "Changing your secret and ending your sessions…" : "Rotating the secret and stopping this console…");
+    setText("self-secret-status", nativeLogin ? "Changing your secret and ending your sessions…" : "Rotating the secret…");
     elements["self-secret-status"].focus();
     try {
       const result = await api("/api/self-secret", options, request);
@@ -1986,7 +1984,7 @@
     elements["bucket-confirm-field"].hidden = !remove;
     elements["bucket-action-confirm"].required = remove;
     setText("bucket-action-title", remove ? "Delete empty bucket" : "Create bucket");
-    setText("bucket-action-help", remove ? "Enter an exact known bucket name, even if listing buckets is not allowed. Only an empty bucket can be deleted. Objects, historical versions, and delete markers must be removed separately. OpenStor CLI never empties the bucket automatically." : "A new bucket starts private. Use 3–63 lowercase letters, digits, dots, or hyphens; begin and end with a letter or digit.");
+    setText("bucket-action-help", remove ? "Enter an exact known bucket name, even if listing buckets is not allowed. Only an empty bucket can be deleted. Objects, historical versions, and delete markers must be removed separately. The dashboard never empties the bucket automatically." : "A new bucket starts private. Use 3–63 lowercase letters, digits, dots, or hyphens; begin and end with a letter or digit.");
     setText("bucket-action-status", "");
     setText("submit-bucket-action", remove ? "Delete this empty bucket" : "Create private bucket");
     elements["submit-bucket-action"].className = `button ${remove ? "danger" : "primary"}`;
@@ -2057,7 +2055,7 @@
     try {
       const result = await api(`/api/versions?${parameters}`, {}, request);
       if (!currentRequest("versions", request)) return;
-      if (!result || !Array.isArray(result.entries) || result.entries.some(entry => !entry || typeof entry.versionId !== "string" || typeof entry.key !== "string")) throw new APIError(0, "InvalidVersions", "The console returned an invalid version list.");
+      if (!result || !Array.isArray(result.entries) || result.entries.some(entry => !entry || typeof entry.versionId !== "string" || typeof entry.key !== "string")) throw new APIError(0, "InvalidVersions", "The dashboard returned an invalid version list.");
       versionEntries = [...new Map((append ? [...versionEntries, ...result.entries] : result.entries).map(entry => [`${entry.key}:${entry.versionId}`, entry])).values()];
       versionCursor = typeof result.nextCursor === "string" && result.nextCursor !== cursor ? result.nextCursor : "";
       setText("versions-status", versionEntries.length ? "" : "No versions were returned for this exact object.");
@@ -2135,7 +2133,7 @@
     try {
       const result = await api("/api/shares", mutationOptions(body), request);
       if (!currentRequest("share", request)) return;
-      if (!result || typeof result.url !== "string" || !/^https?:\/\//.test(result.url)) throw new APIError(0, "InvalidShare", "The console returned an invalid share link.");
+      if (!result || typeof result.url !== "string" || !/^https?:\/\//.test(result.url)) throw new APIError(0, "InvalidShare", "The dashboard returned an invalid share link.");
       elements["share-url"].value = result.url;
       elements["share-result"].hidden = false;
       setText("share-expires", `Expires ${new Date(result.expiresAt).toLocaleString()}. Temporary credentials may expire sooner.`);
@@ -2224,7 +2222,7 @@
   }
 
   function acceptArchive(result) {
-    if (!result || typeof result.id !== "string" || !["planning", "running", "ready", "downloading", "succeeded", "failed", "canceled"].includes(result.status)) throw new APIError(0, "InvalidArchive", "The console returned an invalid archive status.");
+    if (!result || typeof result.id !== "string" || !["planning", "running", "ready", "downloading", "succeeded", "failed", "canceled"].includes(result.status)) throw new APIError(0, "InvalidArchive", "The dashboard returned an invalid archive status.");
     archiveJob = result;
     renderArchive();
     clearTimeout(archiveTimer);
@@ -2238,7 +2236,7 @@
       const result = await api("/api/archives", {}, request);
       if (!currentRequest("archives-list", request)) return;
       const states = new Set(["planning", "running", "ready", "downloading", "succeeded", "failed", "canceled"]);
-      if (!result || !Array.isArray(result.archives) || result.archives.length > 16 || result.archives.some(task => !task || typeof task.id !== "string" || !states.has(task.status))) throw new APIError(0, "InvalidArchives", "The console returned an invalid ZIP task list.");
+      if (!result || !Array.isArray(result.archives) || result.archives.length > 16 || result.archives.some(task => !task || typeof task.id !== "string" || !states.has(task.status))) throw new APIError(0, "InvalidArchives", "The dashboard returned an invalid ZIP task list.");
       const active = result.archives.find(task => ["planning", "running", "ready", "downloading"].includes(task.status));
       const recovered = active || (archiveJob && result.archives.find(task => task.id === archiveJob.id));
       if (recovered) {
@@ -2497,7 +2495,7 @@
       const result = await api(path, {}, request);
       if (!currentRequest("iam-list", request)) return;
       const items = result?.[kind === "service-accounts" ? "serviceAccounts" : kind];
-      if (!Array.isArray(items)) throw new APIError(0, "InvalidIAM", "The console returned invalid access records.");
+      if (!Array.isArray(items)) throw new APIError(0, "InvalidIAM", "The dashboard returned invalid access records.");
       if (kind === "groups") iamGroups = items;
       elements["iam-list"].replaceChildren();
       for (const record of items) {
@@ -2571,8 +2569,8 @@
       }
       if (nativeLogin && result?.restartRequired) throw new APIError(0, "UnknownIAMOutcome", "The creation was not safely confirmed.");
       if (result?.restartRequired) {
-        consoleStopped = true;
-        showLogin("The current credentials changed. Update the alias in your terminal and restart openstor-console before continuing.");
+        dashboardStopped = true;
+        showLogin("The current credentials changed. Sign in again with the current secret before continuing.");
         showStoppedCredential(result.credentials);
         return;
       }
@@ -2611,8 +2609,8 @@
           setText("iam-action-status", "The IAM operation outcome is unknown. Verify the exact target before making another request. This request was not repeated.");
           return;
         }
-        consoleStopped = true;
-        showLogin("The credential change outcome is unconfirmed. Verify which secret works, update the alias, and restart openstor-console. This action will not be repeated.");
+        dashboardStopped = true;
+        showLogin("The credential change outcome is unconfirmed. Verify which secret works and sign in again with the current secret. This action will not be repeated.");
         return;
       }
       if (!expired(error)) {
@@ -2681,7 +2679,7 @@
     try {
       const result = await api(`/api/iam/bindings?${new URLSearchParams(scope)}`, {}, request);
       if (!currentRequest("iam-bindings", request)) return;
-      if (!result || result.kind !== scope.kind || result.target !== scope.target || !Array.isArray(result.policies) || result.policies.some(policy => typeof policy !== "string") || typeof result.conditional !== "boolean" || typeof result.revision !== "string") throw new APIError(0, "InvalidBindings", "The console returned invalid policy bindings.");
+      if (!result || result.kind !== scope.kind || result.target !== scope.target || !Array.isArray(result.policies) || result.policies.some(policy => typeof policy !== "string") || typeof result.conditional !== "boolean" || typeof result.revision !== "string") throw new APIError(0, "InvalidBindings", "The dashboard returned invalid policy bindings.");
       iamBinding = result;
       iamBindingNeedsRead = false;
       iamInputs.policies.value = result.policies.join("\n");
@@ -2780,7 +2778,7 @@
     if (!canRotateSecret() || !validNewSecret()) return;
     setText("self-secret-status", "");
     if (nativeLogin) {
-      setText("secret-confirmation-help", "Change your IAM secret? All your sessions on this console will end. Other users remain signed in. Complete active writes before continuing.");
+      setText("secret-confirmation-help", "Change your IAM secret? All your sessions on this dashboard will end. Other users remain signed in. Complete active writes before continuing.");
       setText("confirm-secret", "Change secret and sign out");
     }
     elements["secret-confirmation"].hidden = false;
@@ -2798,10 +2796,10 @@
 
   elements["login-form"].addEventListener("submit", async event => {
     event.preventDefault();
-    if (consoleStopped) return;
+    if (dashboardStopped) return;
     if (oidcLogin) { window.location.assign("/api/oidc/login"); return; }
-    const credentials = nativeLogin ? { accessKey: elements["login-access-key"].value, secretKey: elements["login-secret"].value } : { code: elements["login-code"].value.trim() };
-    if (nativeLogin ? !credentials.accessKey || !credentials.secretKey : !credentials.code) return;
+    const credentials = { accessKey: elements["login-access-key"].value, secretKey: elements["login-secret"].value };
+    if (!credentials.accessKey || !credentials.secretKey) return;
     const body = JSON.stringify(credentials);
     credentials.secretKey = "";
     const request = beginRequest("login");
@@ -2822,12 +2820,12 @@
   elements.logout.addEventListener("click", async () => {
     clearSecret();
     dismissStoppedCredential();
-    if (consoleStopped) return;
+    if (dashboardStopped) return;
     const request = beginRequest("logout");
     try {
       await api("/api/logout", { method: "POST", headers: { "X-CSRF-Token": state.csrfToken } }, request);
       if (!currentRequest("logout", request)) return;
-      showLogin(oidcLogin ? "You are logged out. Sign in through your identity provider to reconnect." : nativeLogin ? "You are logged out. Sign in again with your IAM credentials." : "You are logged out. Use the code from your OpenStor CLI terminal to reconnect.");
+      showLogin(oidcLogin ? "You are logged out. Sign in through your identity provider to reconnect." : "You are logged out. Sign in again with your IAM credentials.");
       focusLogin();
     } catch (error) {
       if (!currentRequest("logout", request) || error.name === "AbortError") return;
@@ -2839,7 +2837,7 @@
     }
   });
 
-  elements.refresh.addEventListener("click", () => { if (!state.authenticated || consoleStopped) return; preferencesReady = preferenceQueue.catch(() => {}).then(loadPreferences); refreshAll(); });
+  elements.refresh.addEventListener("click", () => { if (!state.authenticated || dashboardStopped) return; preferencesReady = preferenceQueue.catch(() => {}).then(loadPreferences); refreshAll(); });
   elements["prefix-form"].addEventListener("submit", event => {
     event.preventDefault();
     selectLocation(state.bucket, elements["prefix-input"].value);
@@ -2882,7 +2880,7 @@
       return;
     }
     if (file.size > state.maxUploadSize) {
-      setText("upload-status", `The selected file exceeds this console’s ${formatSize(state.maxUploadSize)} upload limit.`);
+      setText("upload-status", `The selected file exceeds this dashboard’s ${formatSize(state.maxUploadSize)} upload limit.`);
       return;
     }
     uploadDraft = { bucket, key, file, overwrite: elements["upload-overwrite"].checked };
@@ -2988,12 +2986,12 @@
   elements["nav-tasks"].addEventListener("click", () => showPage("tasks"));
   elements["nav-account"].addEventListener("click", openAccount);
   elements["toggle-navigation"].addEventListener("click", () => {
-    const collapsed = elements["console-shell"].classList.toggle("navigation-collapsed");
+    const collapsed = elements["dashboard-shell"].classList.toggle("navigation-collapsed");
     elements["toggle-navigation"].setAttribute("aria-expanded", String(!collapsed));
   });
 
   async function restoreSession() {
-    if (consoleStopped) return;
+    if (dashboardStopped) return;
     showLogin();
     const request = beginRequest("session");
     try {

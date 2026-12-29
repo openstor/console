@@ -52,7 +52,7 @@ func (s *Server) beginIdentityMutation(w http.ResponseWriter, sess *session, imp
 	}
 	impact.scopes = append([]identityScope{}, impact.scopes...)
 	s.mu.Lock()
-	if s.closed || s.rotating || sess.ctx.Err() != nil || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] {
+	if s.closed || sess.ctx.Err() != nil || s.nativeRotating[sess.runtime.identity] || s.nativeUserChanging[sess.nativeUser] {
 		s.mu.Unlock()
 		writeError(w, 409, "credential_change_pending", "This session is ending or its identity is being changed.")
 		return nil

@@ -74,11 +74,6 @@ func TestNativeModeRequiresDedicatedHTTPSAuthentication(t *testing.T) {
 	for _, change := range []func(*Config){
 		func(c *Config) { c.BaseURL = "http://127.0.0.1:9090" },
 		func(c *Config) { c.BaseURL = "https://0.0.0.0:9090" },
-		func(c *Config) { c.Backend = &fakeBackend{} },
-		func(c *Config) { c.LoginCode = "shared-code" },
-		func(c *Config) {
-			c.BackendFactory = func(context.Context) (api.Backend, func(), error) { return nil, nil, nil }
-		},
 	} {
 		cfg := Config{NativeLogin: auth, Alias: "storage", BaseURL: nativeOrigin}
 		change(&cfg)

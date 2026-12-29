@@ -1,6 +1,6 @@
 // Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
 
-// Package storageclient implements the console's storage-only API using an
+// Package storageclient implements the dashboard's storage-only API using an
 // immutable storage identity. It never resolves local paths or CLI aliases.
 package storageclient
 
@@ -72,6 +72,9 @@ func New(cfg Config) (*Client, error) {
 	case "off":
 		lookup = minio.BucketLookupDNS
 	default:
+		return nil, configError()
+	}
+	if (cfg.AccessKey == "") != (cfg.SecretKey == "") || (cfg.SessionToken != "" && cfg.AccessKey == "") {
 		return nil, configError()
 	}
 	s3Credentials := credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, cfg.SessionToken)

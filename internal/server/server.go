@@ -1,13 +1,12 @@
 // Copyright 2026 soulteary. Licensed under the Apache License, Version 2.0.
 
-// Package console serves an optional, loopback-only storage server.
+// Package server serves the OpenStor dashboard browser application.
 package server
 
 import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -29,8 +28,8 @@ import (
 )
 
 const (
-	nativeCookieName = "__Host-openstor_console_session"
-	cookieName       = "openstor_console_session"
+	nativeCookieName = "__Host-openstor_dashboard_session"
+	cookieName       = "openstor_dashboard_session"
 	maxSessions      = 16
 	maxLoginBody     = 1024
 	maxQueryLength   = 24 * 1024
@@ -53,18 +52,11 @@ type NativeConnection struct {
 }
 
 type Config struct {
-	OIDC        *OIDCConfig
-	NativeLogin func(context.Context, NativeCredentials) (NativeConnection, error)
-	DataDir     string
-	Identity    string
-	Backend     api.Backend
-	// BackendFactory creates a fresh, session-owned client after code validation.
-	// Backend remains the startup capability check and borrowed compatibility path.
-	// A successful factory must return a nonnil backend and cleanup callback.
-	BackendFactory func(context.Context) (api.Backend, func(), error)
+	OIDC           *OIDCConfig
+	NativeLogin    func(context.Context, NativeCredentials) (NativeConnection, error)
+	DataDir        string
 	Alias          string
 	BaseURL        string
-	LoginCode      string
 	SessionTTL     time.Duration
 	AllowWrites    bool
 	MaxUploadSize  int64
@@ -74,7 +66,6 @@ type Config struct {
 }
 
 // sessionRuntime is selected at sign-in and never replaced for an active session.
-// A nil lifetime denotes the compatibility path borrowing the startup client.
 type sessionRuntime struct {
 	backend     api.Backend
 	writer      api.MutationBackend
@@ -103,15 +94,12 @@ type sessionReply struct {
 	MaxUploadSize int64  `json:"maxUploadSize"`
 }
 
-// Server owns clients returned by BackendFactory. A Config.Backend supplied
-// without a factory is borrowed and must be closed by the caller after shutdown.
+// Server owns every authenticated session client and closes them on logout,
+// expiry, rotation or shutdown.
 type Server struct {
 	oidc *OIDCConfig
-	// Startup defaults are copied into a session at login. Request handlers and
-	// background tasks must use that session's runtime instead of these fields.
-	preferences     *preferenceStore
-	backend         api.Backend
-	backendFactory  func(context.Context) (api.Backend, func(), error)
+	// Per-principal preference stores are selected at login. Request handlers and
+	// background tasks must use that session's runtime.
 	nativeLogin     func(context.Context, NativeCredentials) (NativeConnection, error)
 	dataDir         string
 	userPreferences map[string]*principalPreferences
@@ -119,13 +107,11 @@ type Server struct {
 	alias           string
 	origin          string
 	host            string
-	code            [32]byte
 	ttl             time.Duration
 	assets          fs.FS
 
 	mu                 sync.Mutex
 	closed             bool
-	rotating           bool
 	nativeRotating     map[string]bool
 	revocations        identityRevocations
 	nativeUserChanging map[string]bool
@@ -134,8 +120,6 @@ type Server struct {
 	loginCount         int
 	apiSlots           chan struct{}
 	downloads          chan struct{}
-	writer             api.MutationBackend
-	settings           api.SettingsBackend
 	maxUploadSize      int64
 	jobs               map[string]*job
 	writeSlots         chan struct{}
@@ -155,10 +139,12 @@ type Server struct {
 }
 
 func New(cfg Config) (*Server, error) {
-	native := cfg.NativeLogin != nil || cfg.OIDC != nil
+	if (cfg.NativeLogin == nil) == (cfg.OIDC == nil) {
+		return nil, errors.New("dashboard requires exactly one native or OIDC login profile")
+	}
 	u, err := url.Parse(cfg.BaseURL)
 	if err != nil || u == nil || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Hostname() == "" {
-		return nil, errors.New("console base URL must be a root browser origin")
+		return nil, errors.New("dashboard base URL must be a root browser origin")
 	}
 	if err := admin.ValidateEndpointHost(u); err != nil {
 		return nil, err
@@ -166,27 +152,20 @@ func New(cfg Config) (*Server, error) {
 	if cfg.OIDC != nil && (cfg.OIDC.Client == nil || cfg.OIDC.Connect == nil || cfg.OIDC.StorageTarget == "" || cfg.NativeLogin != nil) {
 		return nil, errors.New("invalid independent OIDC configuration")
 	}
-	if native {
-		if u.Scheme != "https" || cfg.Backend != nil || cfg.BackendFactory != nil || cfg.LoginCode != "" {
-			return nil, errors.New("native login requires HTTPS, a dedicated authenticator")
-		}
-		if ip := net.ParseIP(u.Hostname()); ip != nil && ip.IsUnspecified() {
-			return nil, errors.New("native browser origin must name a reachable host")
-		}
-	} else {
-		ip := net.ParseIP(u.Hostname())
-		if u.Scheme != "http" || (u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback())) {
-			return nil, errors.New("console base URL must use an HTTP loopback host")
-		}
+	if u.Scheme != "https" {
+		return nil, errors.New("dashboard login requires HTTPS")
 	}
-	if u.Port() != "" || !native {
+	if ip := net.ParseIP(u.Hostname()); ip != nil && ip.IsUnspecified() {
+		return nil, errors.New("dashboard browser origin must name a reachable host")
+	}
+	if u.Port() != "" {
 		port, err := strconv.Atoi(u.Port())
 		if err != nil || port < 1 || port > 65535 {
-			return nil, errors.New("console base URL must include a valid port")
+			return nil, errors.New("dashboard base URL must include a valid port")
 		}
 	}
-	if (!native && (cfg.Backend == nil || cfg.LoginCode == "")) || cfg.Alias == "" || len(cfg.LoginCode) > 256 || cfg.SessionTTL < 0 {
-		return nil, errors.New("console backend, alias, login code and a valid session duration are required")
+	if cfg.Alias == "" || cfg.SessionTTL < 0 {
+		return nil, errors.New("dashboard alias and a valid session duration are required")
 	}
 	if cfg.SessionTTL == 0 {
 		cfg.SessionTTL = 30 * time.Minute
@@ -195,39 +174,23 @@ func New(cfg Config) (*Server, error) {
 		cfg.MaxUploadSize = 1 << 30
 	}
 	if cfg.MaxUploadSize < 0 || cfg.MaxUploadSize > 5<<30 {
-		return nil, errors.New("console upload limit must be between one byte and five GiB")
+		return nil, errors.New("dashboard upload limit must be between one byte and five GiB")
 	}
 	if cfg.MaxArchiveSize == 0 {
 		cfg.MaxArchiveSize = 5 << 30
 	}
 	if cfg.MaxArchiveSize < 1 || cfg.MaxArchiveSize > 5<<30 {
-		return nil, errors.New("console archive limit must be between one byte and five GiB")
-	}
-	var writer api.MutationBackend
-	if cfg.AllowWrites && !native {
-		var ok bool
-		writer, ok = cfg.Backend.(api.MutationBackend)
-		if !ok {
-			return nil, errors.New("console backend does not support writes")
-		}
-	}
-	var preferences *preferenceStore
-	if !native {
-		preferences, err = newPreferenceStore(cfg.DataDir, cfg.Identity)
-		if err != nil {
-			return nil, err
-		}
+		return nil, errors.New("dashboard archive limit must be between one byte and five GiB")
 	}
 	life, stopLife := context.WithCancel(context.Background())
-	settings, _ := cfg.Backend.(api.SettingsBackend)
 	return &Server{
 		oidc:               cfg.OIDC,
-		nativeUserChanging: make(map[string]bool), nativeRotating: make(map[string]bool), nativeLogin: cfg.NativeLogin, dataDir: cfg.DataDir, userPreferences: make(map[string]*principalPreferences), preferences: preferences, backend: cfg.Backend, backendFactory: cfg.BackendFactory, allowWrites: cfg.AllowWrites, alias: cfg.Alias, origin: u.Scheme + "://" + u.Host,
-		host: u.Host, code: sha256.Sum256([]byte(cfg.LoginCode)), ttl: cfg.SessionTTL,
+		nativeUserChanging: make(map[string]bool), nativeRotating: make(map[string]bool), nativeLogin: cfg.NativeLogin, dataDir: cfg.DataDir, userPreferences: make(map[string]*principalPreferences), allowWrites: cfg.AllowWrites, alias: cfg.Alias, origin: u.Scheme + "://" + u.Host,
+		host: u.Host, ttl: cfg.SessionTTL,
 		assets: web.FS(), sessions: make(map[[32]byte]*session),
 		apiSlots: make(chan struct{}, 8), downloads: make(chan struct{}, 2),
 		loginSlots: make(chan struct{}, 2), verificationSlots: make(chan struct{}, 8),
-		writer: writer, settings: settings, maxUploadSize: cfg.MaxUploadSize, jobs: make(map[string]*job), writeSlots: make(chan struct{}, 2), planSlots: make(chan struct{}, 2), life: life, stopLife: stopLife, streamIdle: 30 * time.Second,
+		maxUploadSize: cfg.MaxUploadSize, jobs: make(map[string]*job), writeSlots: make(chan struct{}, 2), planSlots: make(chan struct{}, 2), life: life, stopLife: stopLife, streamIdle: 30 * time.Second,
 		allowSharing: cfg.AllowSharing, maxArchiveSize: cfg.MaxArchiveSize, archiveDir: cfg.ArchiveDir, archives: make(map[string]*archiveTask), archiveSlots: make(chan struct{}, 1),
 	}, nil
 }
@@ -276,12 +239,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
-	if (s.nativeLogin != nil || s.oidc != nil) && r.TLS == nil {
-		writeError(w, http.StatusBadRequest, "https_required", "Use the HTTPS console URL.")
+	if r.TLS == nil {
+		writeError(w, http.StatusBadRequest, "https_required", "Use the HTTPS dashboard URL.")
 		return
 	}
 	if r.Host != s.host || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != s.origin) || len(r.Header.Values("Origin")) > 1 {
-		writeError(w, http.StatusForbidden, "invalid_origin", "Open the console using its local URL.")
+		writeError(w, http.StatusForbidden, "invalid_origin", "Open the dashboard using its configured URL.")
 		return
 	}
 	callback := s.oidc != nil && r.URL.Path == "/api/oidc/callback" && r.Method == http.MethodGet && (r.Header.Get("Sec-Fetch-Mode") == "" || r.Header.Get("Sec-Fetch-Mode") == "navigate") && (r.Header.Get("Sec-Fetch-Dest") == "" || r.Header.Get("Sec-Fetch-Dest") == "document")
@@ -291,17 +254,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	closed := s.closed
-	rotating := s.rotating
 	s.mu.Unlock()
 	if closed {
-		writeError(w, http.StatusServiceUnavailable, "console_closed", "The console has stopped.")
-		return
-	}
-	// Logout must remain available while writes are paused. It revokes only
-	// this browser session and cancels its request; Origin and CSRF checks
-	// still run below. Storage actions and new logins remain blocked.
-	if rotating && r.URL.Path != "/api/logout" {
-		writeError(w, http.StatusServiceUnavailable, "credential_change_pending", "The account secret is being changed. Wait for the result before restarting openstor-server.")
+		writeError(w, http.StatusServiceUnavailable, "dashboard_closed", "The dashboard has stopped.")
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -381,7 +336,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		methods = []string{http.MethodGet, http.MethodHead}
 	case "/api/session", "/api/buckets", "/api/objects", "/api/account", "/api/capabilities", "/api/object-info":
 	default:
-		writeError(w, http.StatusNotFound, "not_found", "This console endpoint does not exist.")
+		writeError(w, http.StatusNotFound, "not_found", "This dashboard endpoint does not exist.")
 		return
 	}
 	if !s.requireMethod(w, r, methods...) {
@@ -549,7 +504,7 @@ func (s *Server) requireOrigin(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("Origin") == s.origin {
 		return true
 	}
-	writeError(w, http.StatusForbidden, "invalid_origin", "Use the console page for this operation.")
+	writeError(w, http.StatusForbidden, "invalid_origin", "Use the dashboard page for this operation.")
 	return false
 }
 
@@ -564,18 +519,16 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request) {
 		name = "index.html"
 	}
 	if name != "index.html" && name != "app.js" && name != "i18n.js" && name != "style.css" {
-		writeError(w, http.StatusNotFound, "not_found", "This console page does not exist.")
+		writeError(w, http.StatusNotFound, "not_found", "This dashboard page does not exist.")
 		return
 	}
 	data, err := fs.ReadFile(s.assets, name)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "This console page does not exist.")
+		writeError(w, http.StatusNotFound, "not_found", "This dashboard page does not exist.")
 		return
 	}
 	if name == "index.html" && s.oidc != nil {
-		data = []byte(strings.Replace(string(data), `data-auth-mode="local"`, `data-auth-mode="oidc"`, 1))
-	} else if name == "index.html" && s.nativeLogin != nil {
-		data = []byte(strings.Replace(string(data), `data-auth-mode="local"`, `data-auth-mode="native"`, 1))
+		data = []byte(strings.Replace(string(data), `data-auth-mode="native"`, `data-auth-mode="oidc"`, 1))
 	}
 	contentTypes := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "i18n.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
 	w.Header().Set("Content-Type", contentTypes[name])
@@ -607,22 +560,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var args struct {
-		Code      string `json:"code"`
 		AccessKey string `json:"accessKey"`
 		SecretKey string `json:"secretKey"`
 	}
 	if !decodeJSON(w, r, &args, maxLoginBody) {
 		return
 	}
-	codeHash := sha256.Sum256([]byte(args.Code))
-	native := s.nativeLogin != nil
-	if (native && (args.Code != "" || !validNativeCredentials(NativeCredentials{AccessKey: args.AccessKey, SecretKey: args.SecretKey}))) ||
-		(!native && (args.AccessKey != "" || args.SecretKey != "" || subtle.ConstantTimeCompare(codeHash[:], s.code[:]) != 1)) {
-		if native {
-			writeError(w, http.StatusUnauthorized, "invalid_credentials", "Sign in with an enabled native IAM user and its current secret.")
-		} else {
-			writeError(w, http.StatusUnauthorized, "invalid_login_code", "The sign-in code is incorrect.")
-		}
+	if !validNativeCredentials(NativeCredentials{AccessKey: args.AccessKey, SecretKey: args.SecretKey}) {
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Sign in with an enabled native IAM user and its current secret.")
 		return
 	}
 	token, err := randomToken()
@@ -639,27 +584,24 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// Track authentications through session commit. A rotation tombstone rejects
 	// an old verification even after the rotating user has signed in again.
 	// Clear tombstones once no pending login can still reference an old epoch.
-	var epoch uint64
-	if s.nativeLogin != nil {
-		s.mu.Lock()
-		if s.nativeUserChanging[args.AccessKey] {
-			s.mu.Unlock()
-			writeError(w, 409, "credential_change_pending", "This account is being changed. Wait for the result before signing in again.")
-			return
-		}
-		epoch = s.revocations.begin()
+	s.mu.Lock()
+	if s.nativeUserChanging[args.AccessKey] {
 		s.mu.Unlock()
-		defer func() {
-			s.mu.Lock()
-			s.revocations.finish()
-			s.mu.Unlock()
-		}()
+		writeError(w, 409, "credential_change_pending", "This account is being changed. Wait for the result before signing in again.")
+		return
 	}
+	epoch := s.revocations.begin()
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.revocations.finish()
+		s.mu.Unlock()
+	}()
 	runtime, err := s.newSessionRuntime(r.Context(), NativeCredentials{AccessKey: args.AccessKey, SecretKey: args.SecretKey})
 	args.SecretKey = ""
 	if err != nil {
 		var failure *api.Error
-		if native && errors.As(err, &failure) && failure != nil && failure.Code == "AccessDenied" {
+		if errors.As(err, &failure) && failure != nil && failure.Code == "AccessDenied" {
 			writeError(w, 401, "invalid_credentials", "Sign in with an enabled native IAM user and its current secret.")
 		} else {
 			writeError(w, http.StatusServiceUnavailable, "connection_unavailable", "Unable to verify a storage connection. Check server support and try signing in again.")
@@ -671,58 +613,53 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	// A login can finish reading its body after another request starts
 	// rotating credentials. Recheck the pause at the session commit point.
-	if s.closed || s.rotating || len(s.sessions) >= maxSessions || r.Context().Err() != nil {
+	if s.closed || len(s.sessions) >= maxSessions || r.Context().Err() != nil {
 		closed := s.closed
-		rotating := s.rotating
 		s.mu.Unlock()
 		cancel()
 		runtime.retire()
 		if closed {
-			writeError(w, http.StatusServiceUnavailable, "console_closed", "The console has stopped.")
-		} else if rotating {
-			writeError(w, http.StatusServiceUnavailable, "credential_change_pending", "The account secret is being changed. Wait for the result before restarting openstor-server.")
+			writeError(w, http.StatusServiceUnavailable, "dashboard_closed", "The dashboard has stopped.")
 		} else if r.Context().Err() != nil {
 			writeError(w, http.StatusServiceUnavailable, "connection_unavailable", "The sign-in request stopped.")
 		} else {
-			writeError(w, http.StatusTooManyRequests, "too_many_sessions", "Too many console sessions are open. Close an existing session or wait for it to expire.")
+			writeError(w, http.StatusTooManyRequests, "too_many_sessions", "Too many dashboard sessions are open. Close an existing session or wait for it to expire.")
 		}
 		return
 	}
-	if native {
-		if s.nativeRotating[runtime.identity] || s.revocations.changedSince(nativePrincipalScope(runtime.identity), epoch) || s.nativeUserChanging[args.AccessKey] || s.revocations.changedSince(nativeUserScope(args.AccessKey), epoch) {
+	if s.nativeRotating[runtime.identity] || s.revocations.changedSince(nativePrincipalScope(runtime.identity), epoch) || s.nativeUserChanging[args.AccessKey] || s.revocations.changedSince(nativeUserScope(args.AccessKey), epoch) {
+		s.mu.Unlock()
+		cancel()
+		runtime.retire()
+		writeError(w, 409, "credential_change_pending", "This user's credentials changed during sign-in. Sign in again with the current secret.")
+		return
+	}
+	if s.principalSessionLimitLocked(runtime.identity) {
+		s.mu.Unlock()
+		cancel()
+		runtime.retire()
+		writeError(w, 429, "too_many_sessions", "This user has too many open sessions.")
+		return
+	}
+	entry := s.userPreferences[runtime.identity]
+	if entry == nil {
+		preferences, loadErr := newPreferenceStore(s.dataDir, runtime.identity)
+		if loadErr != nil {
 			s.mu.Unlock()
 			cancel()
 			runtime.retire()
-			writeError(w, 409, "credential_change_pending", "This user's credentials changed during sign-in. Sign in again with the current secret.")
+			writeError(w, 503, "preferences_unavailable", "Unable to load user preferences.")
 			return
 		}
-		if s.principalSessionLimitLocked(runtime.identity) {
-			s.mu.Unlock()
-			cancel()
-			runtime.retire()
-			writeError(w, 429, "too_many_sessions", "This user has too many open sessions.")
-			return
-		}
-		entry := s.userPreferences[runtime.identity]
-		if entry == nil {
-			preferences, loadErr := newPreferenceStore(s.dataDir, runtime.identity)
-			if loadErr != nil {
-				s.mu.Unlock()
-				cancel()
-				runtime.retire()
-				writeError(w, 503, "preferences_unavailable", "Unable to load user preferences.")
-				return
-			}
-			entry = &principalPreferences{store: preferences}
-			s.userPreferences[runtime.identity] = entry
-		}
-		entry.refs++
-		sess.runtime.preferences = entry.store
-		cleanup := sess.runtime.lifetime.cleanup
-		sess.runtime.lifetime.cleanup = func() {
-			s.releasePrincipalPreferences(runtime.identity, entry)
-			cleanup()
-		}
+		entry = &principalPreferences{store: preferences}
+		s.userPreferences[runtime.identity] = entry
+	}
+	entry.refs++
+	sess.runtime.preferences = entry.store
+	cleanup := sess.runtime.lifetime.cleanup
+	sess.runtime.lifetime.cleanup = func() {
+		s.releasePrincipalPreferences(runtime.identity, entry)
+		cleanup()
 	}
 	s.sessions[hash] = sess
 	sess.timer = time.AfterFunc(s.ttl, func() {
@@ -854,7 +791,7 @@ func acquire(w http.ResponseWriter, ctx context.Context, slots chan struct{}) bo
 	return true
 }
 
-var errBusy = errors.New("console busy")
+var errBusy = errors.New("dashboard busy")
 
 func tryAcquire(ctx context.Context, slots chan struct{}) error {
 	if ctx.Err() != nil {
@@ -874,7 +811,7 @@ func tryAcquire(ctx context.Context, slots chan struct{}) error {
 
 func writeSlotError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errBusy) {
-		writeError(w, 429, "busy", "The console is busy. Try again shortly.")
+		writeError(w, 429, "busy", "The dashboard is busy. Try again shortly.")
 	} else {
 		writeError(w, 408, "request_canceled", "The request was canceled.")
 	}

@@ -56,18 +56,7 @@ func (b *fakeFeatureBackend) Presign(ctx context.Context, args api.ShareRequest)
 func featureServer(t *testing.T, writes, sharing bool) (*Server, *fakeFeatureBackend, *http.Cookie, sessionReply) {
 	t.Helper()
 	b := &fakeFeatureBackend{fakeMutationBackend: &fakeMutationBackend{fakeBackend: &fakeBackend{}}}
-	s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: writes, AllowSharing: sharing})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = s.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		if err := s.Wait(ctx); err != nil {
-			t.Error(err)
-		}
-	})
+	s := newTestServer(t, b, writes, func(c *Config) { c.AllowSharing = sharing })
 	cookie, reply := signIn(t, s)
 	return s, b, cookie, reply
 }
@@ -78,7 +67,6 @@ func TestFeatureBucketsRequireWriteGateExactConfirmationAndValidNames(t *testing
 	if w := jobRequest(s, http.MethodPost, "/api/buckets/create", valid, cookie, reply.CSRFToken); w.Code != 403 {
 		t.Fatal("read-only mode created a bucket")
 	}
-	s.writer = b
 	for _, sess := range s.sessions {
 		sess.runtime.writer = b
 	}
@@ -224,11 +212,7 @@ func (b *detectingVersionBackend) VersionSupported(_ context.Context, bucket str
 }
 func TestCapabilitiesUseServerVersionProbeForExactBucket(t *testing.T) {
 	b := &detectingVersionBackend{fakeFeatureBackend: &fakeFeatureBackend{fakeMutationBackend: &fakeMutationBackend{fakeBackend: &fakeBackend{}}}}
-	s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := newTestServer(t, b, false, nil)
 	cookie, _ := signIn(t, s)
 	if w := jobRequest(s, "GET", "/api/capabilities?bucket=supported-bucket", "", nil, ""); w.Code != 401 {
 		t.Fatal("anonymous probe")
@@ -270,7 +254,6 @@ func (b *fakeRenameBackend) RenameObject(ctx context.Context, bucket, key, newKe
 func TestRenameRequiresWriteGateCSRFAndExactScope(t *testing.T) {
 	s, base, cookie, reply := featureServer(t, false, false)
 	b := &fakeRenameBackend{fakeFeatureBackend: base}
-	s.backend = b
 	for _, sess := range s.sessions {
 		sess.runtime.backend = b
 	}
@@ -278,7 +261,6 @@ func TestRenameRequiresWriteGateCSRFAndExactScope(t *testing.T) {
 	if w := jobRequest(s, "POST", "/api/objects/rename", body, cookie, reply.CSRFToken); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	s.writer = b
 	for _, sess := range s.sessions {
 		sess.runtime.writer = b
 	}

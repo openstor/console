@@ -56,18 +56,7 @@ func (b *fakeSettingsBackend) RotateOwnSecret(ctx context.Context, secret string
 func settingsServer(t *testing.T, writes bool) (*Server, *fakeSettingsBackend, *http.Cookie, sessionReply) {
 	t.Helper()
 	b := &fakeSettingsBackend{fakeMutationBackend: &fakeMutationBackend{fakeBackend: &fakeBackend{}}}
-	s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: writes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = s.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		if err := s.Wait(ctx); err != nil {
-			t.Error(err)
-		}
-	})
+	s := newTestServer(t, b, writes, nil)
 	cookie, reply := signIn(t, s)
 	return s, b, cookie, reply
 }
@@ -156,7 +145,6 @@ func TestSettingsWritesHaveOriginCSRFConfirmationAndReadOnlyGates(t *testing.T) 
 			if w := jobRequest(s, http.MethodPost, route, body, cookie, reply.CSRFToken); w.Code != 403 {
 				t.Fatal("read-only accepted mutation")
 			}
-			s.writer = b
 			for _, sess := range s.sessions {
 				sess.runtime.writer = b
 			}
@@ -212,7 +200,7 @@ func TestSettingReplacementPreservesDocumentAndRevision(t *testing.T) {
 	}
 }
 
-func TestSecretRotationQuiescesWritesAndRetiresAllSessionsAfterAcknowledgement(t *testing.T) {
+func TestNativeSecretRotationQuiescesWritesAndRetiresOwnSessions(t *testing.T) {
 	for _, outcome := range []string{"success", "unknown", "raw-error", "denied", "unsupported", "discovery-failed"} {
 		t.Run(outcome, func(t *testing.T) {
 			s, b, cookie, reply := settingsServer(t, true)
@@ -244,7 +232,7 @@ func TestSecretRotationQuiescesWritesAndRetiresAllSessionsAfterAcknowledgement(t
 				done <- jobRequest(s, http.MethodPost, "/api/self-secret", `{"newSecret":"new-secret-value","confirm":true}`, cookie, reply.CSRFToken)
 			}()
 			waitSignal(t, entered)
-			if w := jobRequest(s, http.MethodPost, "/api/uploads", `{"bucket":"exact-bucket","key":"object","size":0}`, cookie, reply.CSRFToken); w.Code != 503 {
+			if w := jobRequest(s, http.MethodPost, "/api/uploads", `{"bucket":"exact-bucket","key":"object","size":0}`, cookie, reply.CSRFToken); w.Code != 409 {
 				t.Fatalf("accepted write during rotation: %d", w.Code)
 			}
 			close(release)
@@ -258,13 +246,21 @@ func TestSecretRotationQuiescesWritesAndRetiresAllSessionsAfterAcknowledgement(t
 				}
 				return
 			}
-			if !w.Flushed || !strings.Contains(w.Body.String(), `"restartRequired":true`) {
-				t.Fatal("did not flush restart acknowledgement")
+			if outcome == "success" {
+				if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"loginRequired":true`) || !strings.Contains(w.Body.String(), `"outcome":"confirmed"`) {
+					t.Fatalf("unexpected confirmation: %d %s", w.Code, w.Body.String())
+				}
+			} else if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"loginRequired":true`) || !strings.Contains(w.Body.String(), `"code":"outcome_unknown"`) {
+				t.Fatalf("unexpected unknown result: %d %s", w.Code, w.Body.String())
 			}
-			waitSignal(t, s.Done())
 			waitSignal(t, other.ctx.Done())
-			if w := jobRequest(s, http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil, ""); w.Code != 503 {
-				t.Fatal("old login code reopened retired identity")
+			select {
+			case <-s.Done():
+				t.Fatal("native rotation stopped the shared server")
+			default:
+			}
+			if w := jobRequest(s, http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"test-password"}`, nil, ""); w.Code != http.StatusOK {
+				t.Fatalf("rotation blocked a fresh login: %d", w.Code)
 			}
 		})
 	}
@@ -341,8 +337,8 @@ func TestSecretRotationStillAllowsAuthenticatedLogout(t *testing.T) {
 					t.Fatal("unrelated logout canceled the rotating request")
 				default:
 				}
-				if w := jobRequest(s, http.MethodPost, "/api/uploads", `{"bucket":"exact-bucket","key":"blocked","size":0}`, cookie, reply.CSRFToken); w.Code != 503 {
-					t.Fatal("logout accidentally unpaused writes")
+				if w := jobRequest(s, http.MethodPost, "/api/uploads", `{"bucket":"exact-bucket","key":"blocked","size":0}`, cookie, reply.CSRFToken); w.Code != 409 {
+					t.Fatalf("logout accidentally unpaused writes: %d", w.Code)
 				}
 				close(release)
 			}
@@ -372,7 +368,7 @@ func TestLoginStartedBeforeRotationCannotRegisterSessionWhilePaused(t *testing.T
 	defer writer.Close()
 	request := testRequest(http.MethodPost, "/api/login", "", nil)
 	request.Body = reader
-	const loginBody = `{"code":"test-login-code"}`
+	const loginBody = `{"accessKey":"test-user","secretKey":"test-password"}`
 	request.ContentLength = int64(len(loginBody))
 	loginDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -396,7 +392,7 @@ func TestLoginStartedBeforeRotationCannotRegisterSessionWhilePaused(t *testing.T
 	_ = writer.Close()
 	select {
 	case response := <-loginDone:
-		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"code":"credential_change_pending"`) || len(response.Result().Cookies()) != 0 {
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"credential_change_pending"`) || len(response.Result().Cookies()) != 0 {
 			t.Fatalf("in-flight login registered during rotation: status=%d cookies=%d", response.Code, len(response.Result().Cookies()))
 		}
 	case <-time.After(time.Second):
@@ -404,7 +400,7 @@ func TestLoginStartedBeforeRotationCannotRegisterSessionWhilePaused(t *testing.T
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.sessions) != 1 || !s.rotating || len(s.writeSlots) != cap(s.writeSlots) {
+	if len(s.sessions) != 1 || len(s.nativeRotating) != 1 || len(s.writeSlots) != cap(s.writeSlots) {
 		t.Fatal("rejected login changed sessions or released the rotation slots")
 	}
 }

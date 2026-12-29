@@ -4,8 +4,10 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,9 +19,24 @@ import (
 	"github.com/openstor/dashboard/internal/api"
 )
 
-func ownedClientServer(t *testing.T, backend api.Backend, factory func(context.Context) (api.Backend, func(), error), writes bool) *Server {
+func ownedClientServer(t *testing.T, _ api.Backend, factory func(context.Context) (api.Backend, func(), error), writes bool) *Server {
 	t.Helper()
-	s, err := New(Config{Backend: backend, BackendFactory: factory, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: writes, ArchiveDir: t.TempDir()})
+	cfg := Config{
+		Alias:       "storage",
+		BaseURL:     testOrigin,
+		AllowWrites: writes,
+		ArchiveDir:  t.TempDir(),
+		NativeLogin: func(ctx context.Context, credentials NativeCredentials) (NativeConnection, error) {
+			backend, cleanup, err := factory(ctx)
+			return NativeConnection{
+				Backend:  backend,
+				Cleanup:  cleanup,
+				Verify:   func(context.Context) error { return nil },
+				Identity: fmt.Sprintf("%x", sha256.Sum256([]byte(credentials.AccessKey))),
+			}, err
+		},
+	}
+	s, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +214,7 @@ func TestCloseDrainsPendingLoginClientWithoutPublishingSession(t *testing.T) {
 	requestDone := make(chan struct{})
 	go func() {
 		defer close(requestDone)
-		s.ServeHTTP(response, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+		s.ServeHTTP(response, testRequest(http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"test-password"}`, nil))
 	}()
 	awaitClientSignal(t, started)
 	_ = s.Close()
@@ -222,12 +239,12 @@ func TestFactoryFailureCleansPartialClientAndHidesSecrets(t *testing.T) {
 		return &fakeBackend{}, func() { closed.Add(1) }, errors.New("secret-access-key")
 	}, false)
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"wrong"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"wrong-user","secretKey":"short"}`, nil))
 	if w.Code != 401 || attempts.Load() != 0 {
-		t.Fatal("invalid code allocated a client")
+		t.Fatal("invalid credentials allocated a client")
 	}
 	w = httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"test-password"}`, nil))
 	if w.Code != 503 || closed.Load() != 1 || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "secret-access-key") {
 		t.Fatal("failed factory leaked a client, session or secret")
 	}
@@ -294,10 +311,10 @@ func TestSessionLimitClosesRejectedOwnedClient(t *testing.T) {
 		return &fakeBackend{}, func() { closed.Add(1) }, nil
 	}, false)
 	for i := 0; i < maxSessions; i++ {
-		signIn(t, s)
+		signInAs(t, s, fmt.Sprintf("user-%02d", i))
 	}
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"overflow-user","secretKey":"test-password"}`, nil))
 	if w.Code != 429 || len(w.Result().Cookies()) != 0 {
 		t.Fatalf("session limit bypassed: %d", w.Code)
 	}
@@ -307,16 +324,6 @@ func TestSessionLimitClosesRejectedOwnedClient(t *testing.T) {
 	}
 }
 
-func TestBorrowedBackendDoesNotAcquireFactoryOwnership(t *testing.T) {
-	s := testServer(t, &fakeBackend{}, 0)
-	cookie, _ := signIn(t, s)
-	sess, _ := s.authenticate(testRequest(http.MethodGet, "/api/session", "", cookie))
-	if sess.runtime.lifetime != nil {
-		t.Fatal("borrowed client became session owned")
-	}
-	drainOwnedClients(t, s)
-}
-
 func TestFactoryRejectsWriteCapabilityMismatchAndCleansClient(t *testing.T) {
 	var closed atomic.Int32
 	startup := &fakeMutationBackend{fakeBackend: &fakeBackend{}}
@@ -324,7 +331,7 @@ func TestFactoryRejectsWriteCapabilityMismatchAndCleansClient(t *testing.T) {
 		return &fakeBackend{}, func() { closed.Add(1) }, nil
 	}, true)
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"test-password"}`, nil))
 	if w.Code != 503 || closed.Load() != 1 || len(w.Result().Cookies()) != 0 {
 		t.Fatal("incomplete writable client was published or leaked")
 	}

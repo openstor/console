@@ -39,18 +39,16 @@ func (s *Server) serveIAM(w http.ResponseWriter, r *http.Request) {
 		if !s.requireOrigin(w, r) || !s.requireCSRF(w, r, sess) {
 			return
 		}
-		if s.nativeLogin != nil {
-			nativeArgs = new(api.IAMActionRequest)
-			if !decodeJSON(w, r, nativeArgs, 6*20*1024+8192) {
-				return
-			}
-			if !nativeIAMActionAllowed(nativeArgs.Action) || (nativeArgs.Action == "group.create" && len(nativeArgs.Members) != 0) {
-				writeError(w, 403, "identity_changes_disabled", "This native IAM action is unavailable or requires a supported conditional protocol. Create groups empty before reviewing membership changes.")
-				return
-			}
+		nativeArgs = new(api.IAMActionRequest)
+		if !decodeJSON(w, r, nativeArgs, 6*20*1024+8192) {
+			return
+		}
+		if !nativeIAMActionAllowed(nativeArgs.Action) || (nativeArgs.Action == "group.create" && len(nativeArgs.Members) != 0) {
+			writeError(w, 403, "identity_changes_disabled", "This native IAM action is unavailable or requires a supported conditional protocol. Create groups empty before reviewing membership changes.")
+			return
 		}
 		if sess.runtime.writer == nil {
-			writeError(w, 403, "writes_disabled", "Restart openstor-console with writes explicitly enabled to manage IAM.")
+			writeError(w, 403, "writes_disabled", "Restart dashboard with writes explicitly enabled to manage IAM.")
 			return
 		}
 	}
@@ -119,7 +117,7 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 		writeError(w, 400, "invalid_input", "Choose a supported IAM action and confirm its exact target. Include only the fields required by that action.")
 		return
 	}
-	if s.nativeLogin != nil && args.Action == "user.rotate" {
+	if args.Action == "user.rotate" {
 		plan, err := prepareNativeUserSecretPlan(r.Context(), sess, args.User)
 		if err != nil {
 			s.writeNativeRelationshipPlanError(w, err)
@@ -129,7 +127,7 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 		args.SecretKey = ""
 		return
 	}
-	if s.nativeLogin != nil && (args.Action == "user.policies" || args.Action == "group.policies") {
+	if args.Action == "user.policies" || args.Action == "group.policies" {
 		plan, err := prepareNativeRelationshipBindingPlan(r.Context(), sess, args)
 		if err != nil {
 			s.writeNativeRelationshipPlanError(w, err)
@@ -138,7 +136,7 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 		s.executeNativeRelationshipBindingPlan(w, r, sess, plan)
 		return
 	}
-	if s.nativeLogin != nil && validPreparedServiceAccountAction(args) {
+	if validPreparedServiceAccountAction(args) {
 		plan, err := prepareNativeServiceAccountPlan(r.Context(), sess, args)
 		if err != nil {
 			s.writeNativeRelationshipPlanError(w, err)
@@ -148,7 +146,7 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 		args.SecretKey = ""
 		return
 	}
-	if s.nativeLogin != nil && validPreparedGroupAction(args) {
+	if validPreparedGroupAction(args) {
 		plan, err := prepareIAMGroupMutation(r.Context(), sess, args)
 		if err != nil {
 			s.writeNativeRelationshipPlanError(w, err)
@@ -157,7 +155,7 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 		s.executeIAMGroupMutation(w, r, sess, plan)
 		return
 	}
-	if s.nativeLogin != nil && validPreparedUserAction(args) {
+	if validPreparedUserAction(args) {
 		plan, err := prepareIAMUserMutation(r.Context(), sess, args)
 		if err != nil {
 			s.writeNativeRelationshipPlanError(w, err)
@@ -166,22 +164,18 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 		s.executeIAMUserMutation(w, r, sess, plan)
 		return
 	}
-	if s.nativeLogin != nil && args.Action == "service-account.create" {
+	if args.Action == "service-account.create" {
 		s.createNativeServiceAccount(w, r, sess, args)
 		args.SecretKey = ""
 		return
 	}
-	// Local IAM edits can invalidate the shared identity and reserve every
-	// write slot. Native creation uses one ordinary slot;
-	// conditional creation must not replace existing identities.
-	rotate := s.nativeLogin == nil
-	if !s.startSettingsWrite(w, sess, rotate) {
+	if !s.startSettingsWrite(w, sess) {
 		return
 	}
 	writePending := true
 	finishWrite := func() {
 		if writePending {
-			s.finishSettingsWrite(rotate)
+			s.finishSettingsWrite()
 			writePending = false
 		}
 	}
@@ -195,31 +189,14 @@ func (s *Server) iamAction(w http.ResponseWriter, r *http.Request, sess *session
 			writeBackendError(w, apiError)
 			return
 		}
-		if s.nativeLogin != nil {
-			writeError(w, 502, "outcome_unknown", "The IAM operation may have completed. Verify the exact target before making another request.")
-			return
-		}
-		// A lost IAM acknowledgement can leave the startup identity invalid.
-		// Retire conservatively, even when the browser already disconnected.
-		defer s.Close()
-		writeJSON(w, 502, struct {
-			Code            string `json:"code"`
-			Message         string `json:"message"`
-			RestartRequired bool   `json:"restartRequired"`
-		}{"outcome_unknown", "The IAM change may have completed. Verify it with an administrative client, then restart openstor-console before continuing.", true})
+		writeError(w, 502, "outcome_unknown", "The IAM operation may have completed. Verify the exact target before making another request.")
 		return
 	}
-	if s.nativeLogin != nil && (result.RestartRequired || result.Outcome != "confirmed") {
+	if result.RestartRequired || result.Outcome != "confirmed" {
 		writeError(w, 502, "outcome_unknown", "The IAM operation was not safely confirmed. Verify the exact target before making another request.")
 		return
 	}
-	if result.RestartRequired {
-		defer s.Close()
-	} else {
-		// Responses are flushed before the handler returns. Resume requests
-		// before acknowledging a change that keeps the selected identity valid.
-		finishWrite()
-	}
+	finishWrite()
 	writeJSON(w, 200, result)
 }
 

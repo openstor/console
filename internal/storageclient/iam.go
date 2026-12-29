@@ -193,7 +193,7 @@ func (c *Client) IAMGroups(ctx context.Context) (api.IAMGroups, error) {
 		return result, iamError(err)
 	}
 	if len(groups) > 1000 {
-		return result, &api.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many IAM groups for one console view."}
+		return result, &api.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many IAM groups for one dashboard view."}
 	}
 	for _, name := range names(groups) {
 		info, err := admin.GetGroupDescription(ctx, name)
@@ -221,7 +221,7 @@ func (c *Client) IAMServiceAccounts(ctx context.Context, user string) (api.IAMSe
 		return result, iamError(err)
 	}
 	if len(accounts.Accounts) > 1000 {
-		return result, &api.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many service accounts for one console view."}
+		return result, &api.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many service accounts for one dashboard view."}
 	}
 	for _, accessKey := range names(accounts.Accounts) {
 		info, err := admin.InfoServiceAccount(ctx, accessKey)
@@ -363,8 +363,8 @@ func (c *Client) IAMAction(ctx context.Context, args api.IAMActionRequest) (api.
 			}
 		}
 	}
-	// Keep local-mode retirement for creation that changes the caller's group
-	// membership, even though creation no longer lists existing identities.
+	// Retire the caller when creation changes its group membership, even
+	// though creation no longer lists existing identities.
 	for _, member := range args.Members {
 		result.RestartRequired = result.RestartRequired || member == credential.AccessKeyID
 	}

@@ -71,39 +71,27 @@ func TestOIDCCallbackRootURL(t *testing.T) {
 }
 
 func TestOIDCDataDirectoryDefault(t *testing.T) {
-	getenv := func(key string) string {
-		if key == "OPENSTOR_CLI_CONFIG_DIR" {
-			return filepath.Join("profile", "openstor-cli")
-		}
-		return ""
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", home)
 	}
-	for _, tc := range []struct {
-		opts options
-		want string
-	}{
-		{options{}, filepath.Join("profile", "openstor-cli", "console-data")},
-		{options{configDir: "custom"}, filepath.Join("custom", "console-data")},
-		{options{configDir: "custom", dataDir: "explicit"}, "explicit"},
-	} {
-		got, err := oidcDataDir(tc.opts, getenv)
-		if err != nil || got != tc.want {
-			t.Fatalf("preference directory %q, want %q: %v", got, tc.want, err)
-		}
+	got, err := prepareDataDir("")
+	if err != nil || got != filepath.Join(home, ".openstor-dashboard") {
+		t.Fatalf("OIDC default preference directory %q: %v", got, err)
+	}
+	explicit := filepath.Join(t.TempDir(), "explicit")
+	got, err = prepareDataDir(explicit)
+	if err != nil || got != explicit {
+		t.Fatalf("OIDC explicit preference directory %q: %v", got, err)
 	}
 }
 
-func TestOIDCFixedEndpointsAcceptPreferenceConfigDirectory(t *testing.T) {
-	opts := options{authMode: "oidc", configDir: "custom", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
+func TestOIDCFixedEndpointsUseDashboardAppName(t *testing.T) {
+	opts := options{authMode: "oidc", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
 	cfg, err := oidcClientConfig(opts)
-	if err != nil || cfg.S3URL != opts.s3URL || cfg.AccessKey != "" || cfg.SecretKey != "" {
-		t.Fatalf("OIDC fixed endpoints rejected preference directory: %v", err)
-	}
-	if opts.configDir != "custom" {
-		t.Fatal("preference directory lost")
-	}
-	opts.alias = "startup-root"
-	if _, err := oidcClientConfig(opts); err == nil {
-		t.Fatal("OIDC inherited alias credentials")
+	if err != nil || cfg.S3URL != opts.s3URL || cfg.AccessKey != "" || cfg.SecretKey != "" || cfg.AppName != "openstor-dashboard" {
+		t.Fatalf("OIDC fixed endpoints invalid: %v", err)
 	}
 }
 

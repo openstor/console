@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -96,36 +95,21 @@ func oidcCallbackURL(publicURL string) string {
 	return strings.TrimRight(publicURL, "/") + "/api/oidc/callback"
 }
 
-func oidcDataDir(opts options, getenv func(string) string) (string, error) {
-	if opts.dataDir != "" {
-		return opts.dataDir, nil
-	}
-	configDir := opts.configDir
-	if configDir == "" {
-		var err error
-		configDir, err = defaultConfigDir(getenv)
-		if err != nil {
-			return "", err
-		}
-	}
-	return filepath.Join(configDir, "console-data"), nil
-}
-
 func oidcClientConfig(opts options) (storageclient.Config, error) {
-	// The config directory has already selected preference storage. OIDC
-	// still uses fixed endpoints and never loads alias credentials from it.
-	opts.configDir = ""
 	return nativeClientConfig(opts)
 }
 
 func runOIDC(ctx context.Context, opts options, output io.Writer) error {
-	var err error
-	opts.dataDir, err = oidcDataDir(opts, os.Getenv)
-	if err != nil {
+	if opts.sessionTTL == 0 {
+		opts.sessionTTL = 30 * time.Minute
+	}
+	if err := validateSessionTTL(opts.sessionTTL); err != nil {
 		return err
 	}
-	if opts.sessionTTL < time.Minute || opts.sessionTTL > 24*time.Hour {
-		return errors.New("OIDC session lifetime must be between 1m and 24h")
+	var err error
+	opts.dataDir, err = prepareDataDir(opts.dataDir)
+	if err != nil {
+		return err
 	}
 	cfg, err := oidcClientConfig(opts)
 	if err != nil {
@@ -180,7 +164,7 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 	}
 	handler, err := server.New(server.Config{OIDC: &server.OIDCConfig{Client: client, StorageTarget: cfg.S3URL + "\x00" + cfg.AdminURL, Connect: connect}, Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
 	if err != nil {
-		return errors.New("cannot initialize OIDC console")
+		return errors.New("cannot initialize OIDC dashboard")
 	}
 	defer handler.Close()
 	listener, err := net.Listen("tcp", opts.address)
@@ -189,8 +173,8 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 	}
 	defer listener.Close()
 	server := &http.Server{Handler: handler, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10}
-	if _, err = fmt.Fprintf(output, "OpenStor Console (OIDC login)\nURL: %s\nFixed session lifetime: %s\n", opts.publicURL, opts.sessionTTL); err != nil {
-		return errors.New("cannot print startup information")
+	if _, err = fmt.Fprintf(output, "OpenStor Dashboard (OIDC login)\nURL: %s\nSession lifetime: %s\n", opts.publicURL, opts.sessionTTL); err != nil {
+		return errors.New("cannot print dashboard startup information")
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.ServeTLS(listener, "", "") }()

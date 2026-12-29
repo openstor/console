@@ -6,8 +6,10 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -56,7 +58,15 @@ func TestSlowDownloadSocketReleasedOnSessionCancellation(t *testing.T) {
 			}}
 			downloadDone := make(chan struct{})
 			var handler *Server
-			native := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var native *httptest.Server
+			native = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				addr := native.Listener.Addr().String()
+				if r.TLS == nil {
+					r.TLS = &tls.ConnectionState{}
+				}
+				if r.Header.Get("Origin") == "http://"+addr {
+					r.Header.Set("Origin", "https://"+addr)
+				}
 				if r.URL.Path == "/api/download" {
 					defer close(downloadDone)
 				}
@@ -66,8 +76,12 @@ func TestSlowDownloadSocketReleasedOnSessionCancellation(t *testing.T) {
 			if action == "expiry" {
 				ttl = time.Second
 			}
+			origin := "https://" + native.Listener.Addr().String()
 			var err error
-			handler, err = New(Config{Backend: backend, Alias: "store", BaseURL: "http://" + native.Listener.Addr().String(), LoginCode: "test-code", SessionTTL: ttl})
+			handler, err = New(testNativeConfig(backend, false, func(c *Config) {
+				c.BaseURL = origin
+				c.SessionTTL = ttl
+			}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,11 +90,11 @@ func TestSlowDownloadSocketReleasedOnSessionCancellation(t *testing.T) {
 			defer handler.Close()
 			client := native.Client()
 			client.Timeout = 3 * time.Second
-			login, err := http.NewRequest(http.MethodPost, native.URL+"/api/login", strings.NewReader(`{"code":"test-code"}`))
+			login, err := http.NewRequest(http.MethodPost, native.URL+"/api/login", strings.NewReader(`{"accessKey":"test-user","secretKey":"test-password"}`))
 			if err != nil {
 				t.Fatal(err)
 			}
-			login.Header.Set("Origin", native.URL)
+			login.Header.Set("Origin", origin)
 			login.Header.Set("Content-Type", "application/json")
 			response, err := client.Do(login)
 			if err != nil {
@@ -144,7 +158,7 @@ func TestSlowDownloadSocketReleasedOnSessionCancellation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				logout.Header.Set("Origin", native.URL)
+				logout.Header.Set("Origin", origin)
 				logout.Header.Set("X-CSRF-Token", session.CSRFToken)
 				logout.AddCookie(cookies[0])
 				reply, err := client.Do(logout)
@@ -175,7 +189,7 @@ func TestSlowDownloadSocketReleasedOnSessionCancellation(t *testing.T) {
 	}
 }
 
-const testOrigin = "http://127.0.0.1:19001"
+const testOrigin = "https://127.0.0.1:19001"
 
 type fakeBackend struct {
 	calls   atomic.Int32
@@ -217,18 +231,51 @@ func (b *fakeBackend) AccountInfo(ctx context.Context) (api.Account, error) {
 	return api.Account{}, nil
 }
 
-func testServer(t *testing.T, backend *fakeBackend, ttl time.Duration) *Server {
+func testNativeConfig(backend api.Backend, writes bool, configure func(*Config)) Config {
+	cfg := Config{
+		Alias:       "storage",
+		BaseURL:     testOrigin,
+		AllowWrites: writes,
+		NativeLogin: func(_ context.Context, credentials NativeCredentials) (NativeConnection, error) {
+			return NativeConnection{
+				Backend:  backend,
+				Cleanup:  func() {},
+				Verify:   func(context.Context) error { return nil },
+				Identity: fmt.Sprintf("%x", sha256.Sum256([]byte(credentials.AccessKey))),
+			}, nil
+		},
+	}
+	if configure != nil {
+		configure(&cfg)
+	}
+	return cfg
+}
+
+func newTestServer(t *testing.T, backend api.Backend, writes bool, configure func(*Config)) *Server {
 	t.Helper()
-	s, err := New(Config{Backend: backend, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", SessionTTL: ttl})
+	s, err := New(testNativeConfig(backend, writes, configure))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() {
+		_ = s.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := s.Wait(ctx); err != nil {
+			t.Error(err)
+		}
+	})
 	return s
+}
+
+func testServer(t *testing.T, backend *fakeBackend, ttl time.Duration) *Server {
+	t.Helper()
+	return newTestServer(t, backend, false, func(c *Config) { c.SessionTTL = ttl })
 }
 
 func testRequest(method, target, body string, cookie *http.Cookie) *http.Request {
 	r := httptest.NewRequest(method, testOrigin+target, strings.NewReader(body))
+	r.TLS = &tls.ConnectionState{}
 	if method == http.MethodPost {
 		r.Header.Set("Origin", testOrigin)
 		r.Header.Set("Content-Type", "application/json")
@@ -239,10 +286,11 @@ func testRequest(method, target, body string, cookie *http.Cookie) *http.Request
 	return r
 }
 
-func signIn(t *testing.T, s *Server) (*http.Cookie, sessionReply) {
+func signInAs(t *testing.T, s *Server, accessKey string) (*http.Cookie, sessionReply) {
 	t.Helper()
+	body, _ := json.Marshal(map[string]string{"accessKey": accessKey, "secretKey": "test-password"})
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", string(body), nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("login status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -257,17 +305,22 @@ func signIn(t *testing.T, s *Server) (*http.Cookie, sessionReply) {
 	return cookies[0], response
 }
 
-func TestNewRequiresLocalHTTPOrigin(t *testing.T) {
-	for _, baseURL := range []string{"", "http://example.com:19001", "http://0.0.0.0:19001", "http://192.168.1.1:19001", "https://127.0.0.1:19001", "http://127.0.0.1", "http://127.0.0.1:0", "http://user@127.0.0.1:19001", testOrigin + "/console", testOrigin + "?code=secret", testOrigin + "#fragment"} {
+func signIn(t *testing.T, s *Server) (*http.Cookie, sessionReply) {
+	t.Helper()
+	return signInAs(t, s, "test-user")
+}
+
+func TestNewRequiresHTTPSOriginAndProfile(t *testing.T) {
+	for _, baseURL := range []string{"", "http://127.0.0.1:19001", "http://example.com:19001", "https://0.0.0.0:19001", "https://127.0.0.1:0", "https://user@127.0.0.1:19001", testOrigin + "/console", testOrigin + "?code=secret", testOrigin + "#fragment"} {
 		t.Run(baseURL, func(t *testing.T) {
-			_, err := New(Config{Backend: &fakeBackend{}, Alias: "local", LoginCode: "code", BaseURL: baseURL})
+			_, err := New(testNativeConfig(&fakeBackend{}, false, func(c *Config) { c.BaseURL = baseURL }))
 			if err == nil {
 				t.Fatalf("accepted unsafe URL %q", baseURL)
 			}
 		})
 	}
-	for _, baseURL := range []string{testOrigin, "http://[::1]:19001", "http://localhost:19001"} {
-		s, err := New(Config{Backend: &fakeBackend{}, Alias: "local", LoginCode: "code", BaseURL: baseURL})
+	for _, baseURL := range []string{testOrigin, "https://[::1]:19001", "https://localhost:19001"} {
+		s, err := New(testNativeConfig(&fakeBackend{}, false, func(c *Config) { c.BaseURL = baseURL }))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,8 +329,10 @@ func TestNewRequiresLocalHTTPOrigin(t *testing.T) {
 		}
 		_ = s.Close()
 	}
+	if _, err := New(Config{Alias: "storage", BaseURL: testOrigin}); err == nil {
+		t.Fatal("accepted missing authentication profile")
+	}
 }
-
 func TestAuthenticationPreventsStorageCalls(t *testing.T) {
 	b := &fakeBackend{}
 	s := testServer(t, b, 0)
@@ -299,9 +354,12 @@ func TestAuthenticationPreventsStorageCalls(t *testing.T) {
 }
 
 func TestSessionCookieSecurityAndLogout(t *testing.T) {
+	if cookieName != "openstor_dashboard_session" || nativeCookieName != "__Host-openstor_dashboard_session" {
+		t.Fatalf("unexpected dashboard cookie names: %q %q", cookieName, nativeCookieName)
+	}
 	s := testServer(t, &fakeBackend{}, 0)
 	cookie, response := signIn(t, s)
-	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" || cookie.Domain != "" || len(cookie.Value) != 43 || len(response.CSRFToken) != 43 || !response.ReadOnly || response.Alias != "local" {
+	if cookie.Name != nativeCookieName || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.Domain != "" || len(cookie.Value) != 43 || len(response.CSRFToken) != 43 || !response.ReadOnly || response.Alias != "storage" {
 		t.Fatalf("insecure or invalid session: cookie=%+v response=%+v", cookie, response)
 	}
 	hash := sha256.Sum256([]byte(cookie.Value))
@@ -377,7 +435,7 @@ func TestHostOriginAndFetchSiteGuards(t *testing.T) {
 	if b.calls.Load() != 0 {
 		t.Fatal("rejected browser request reached backend")
 	}
-	r := testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil)
+	r := testRequest(http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"test-password"}`, nil)
 	r.Header.Del("Origin")
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
@@ -392,10 +450,11 @@ func TestLoginIsJSONOnlyAndBounded(t *testing.T) {
 		body string
 		code int
 	}{
-		{`{"code":"wrong"}`, http.StatusUnauthorized},
-		{`{"code":"test-login-code","alias":"other"}`, http.StatusBadRequest},
-		{`{"code":"test-login-code"} {}`, http.StatusBadRequest},
-		{`{"code":"` + strings.Repeat("x", maxLoginBody) + `"}`, http.StatusBadRequest},
+		{`{"accessKey":"test-user","secretKey":"short"}`, http.StatusUnauthorized},
+		{`{"accessKey":"test-user","secretKey":"test-password","alias":"other"}`, http.StatusBadRequest},
+		{`{"code":"test-login-code"}`, http.StatusBadRequest},
+		{`{"accessKey":"test-user","secretKey":"test-password"} {}`, http.StatusBadRequest},
+		{`{"accessKey":"test-user","secretKey":"` + strings.Repeat("x", maxLoginBody) + `"}`, http.StatusBadRequest},
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()
@@ -404,7 +463,7 @@ func TestLoginIsJSONOnlyAndBounded(t *testing.T) {
 			t.Fatalf("bad login returned %d (expected %d)", w.Code, c.code)
 		}
 	}
-	r := testRequest(http.MethodPost, "/api/login", "code=test-login-code", nil)
+	r := testRequest(http.MethodPost, "/api/login", "accessKey=test-user", nil)
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
@@ -417,15 +476,14 @@ func TestLoginIsJSONOnlyAndBounded(t *testing.T) {
 		t.Fatal("login accepted a code in the URL")
 	}
 	for i := 0; i < maxSessions; i++ {
-		_, _ = signIn(t, s)
+		_, _ = signInAs(t, s, fmt.Sprintf("user-%02d", i))
 	}
 	w = httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"overflow-user","secretKey":"test-password"}`, nil))
 	if w.Code != http.StatusTooManyRequests {
 		t.Fatal("session map was not bounded")
 	}
 }
-
 func TestReadOnlyRoutesAndSafeErrors(t *testing.T) {
 	b := &fakeBackend{list: func(context.Context) ([]api.Bucket, error) {
 		return nil, errors.New("secret-key=PRIVATE https://internal.example/object?signature=SECRET")
@@ -693,13 +751,13 @@ func TestLoginAttemptLimit(t *testing.T) {
 	s := testServer(t, &fakeBackend{}, 0)
 	for i := 0; i < maxLoginAttempts; i++ {
 		w := httptest.NewRecorder()
-		s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"wrong"}`, nil))
+		s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"short"}`, nil))
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d returned %d", i, w.Code)
 		}
 	}
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"code":"test-login-code"}`, nil))
+	s.ServeHTTP(w, testRequest(http.MethodPost, "/api/login", `{"accessKey":"test-user","secretKey":"test-password"}`, nil))
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "60" {
 		t.Fatal("login attempt limit was not enforced")
 	}

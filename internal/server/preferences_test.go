@@ -76,7 +76,8 @@ func TestPreferencesAuthenticateAndRequireCSRF(t *testing.T) {
 	if w := preferenceRequest(s, "PUT", "/api/preferences", `{"action":"favorite-remove","bucket":"bucket","key":"a +/中文.jpg"}`, cookie, session.CSRFToken); w.Code != 200 {
 		t.Fatal("remove failed")
 	}
-	if len(s.preferences.value.Favorites) != 0 {
+	w = preferenceRequest(s, "GET", "/api/preferences", "", cookie, "")
+	if strings.Contains(w.Body.String(), `"favorites":[{`) {
 		t.Fatal("favorite still present")
 	}
 }
@@ -99,16 +100,11 @@ func TestPreferenceWriteFailureKeepsPreviousState(t *testing.T) {
 }
 
 func TestPreferenceUpdatesFromConcurrentSessionsAreNotLost(t *testing.T) {
-	s, _ := archiveServer(t, &archiveBackend{}, 1024)
-	s.writer = nil // User preferences are writable even when storage writes are off.
 	dir := t.TempDir()
-	identity := strings.Repeat("d", 64)
-	var err error
-	s.preferences, err = newPreferenceStore(dir, identity)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newTestServer(t, &archiveBackend{}, false, func(c *Config) { c.DataDir = dir })
 	cookie, session := signIn(t, s)
+	sess, _ := s.authenticate(testRequest(http.MethodGet, "/api/session", "", cookie))
+	identity := sess.runtime.identity
 	other, otherSession := signIn(t, s)
 	var wg sync.WaitGroup
 	for i := 0; i < 12; i++ {

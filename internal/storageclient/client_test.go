@@ -490,7 +490,16 @@ func TestS3AndAdminTrustPoolsAreIndependent(t *testing.T) {
 }
 
 func TestInvalidConfigurationAndRequestsDoNotLeakTargets(t *testing.T) {
-	for _, cfg := range []Config{{S3URL: "http://secret-marker@localhost"}, {S3URL: "http://localhost/prefix"}, {S3URL: "http://localhost", AdminURL: "http://secret-marker@localhost"}, {S3URL: "http://localhost", API: "secret-marker"}, {S3URL: "http://localhost", Path: "secret-marker"}} {
+	for _, cfg := range []Config{
+		{S3URL: "http://secret-marker@localhost"},
+		{S3URL: "http://localhost/prefix"},
+		{S3URL: "http://localhost", AdminURL: "http://secret-marker@localhost"},
+		{S3URL: "http://localhost", API: "secret-marker"},
+		{S3URL: "http://localhost", Path: "secret-marker"},
+		{S3URL: "http://localhost", AccessKey: "secret-marker"},
+		{S3URL: "http://localhost", SecretKey: "secret-marker"},
+		{S3URL: "http://localhost", SessionToken: "secret-marker"},
+	} {
 		_, err := New(cfg)
 		assertAPIError(t, err, 400, "InvalidConfiguration")
 	}

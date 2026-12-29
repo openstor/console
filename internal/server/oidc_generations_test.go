@@ -18,7 +18,7 @@ func TestOIDCGenerationLeaseAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = m.refresh(context.Background(), func(context.Context) (sessionRuntime, time.Time, error) {
-		return sessionRuntime{}, time.Now().Add(time.Second), nil
+		return sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(time.Second), nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestOIDCGenerationLeaseAndExpiry(t *testing.T) {
 }
 
 func TestOIDCGenerationRefreshCloseRejectsLateCandidate(t *testing.T) {
-	m := newOIDCGenerations(context.Background(), sessionRuntime{}, time.Now().Add(time.Second), time.Now().Add(time.Second))
+	m := newOIDCGenerations(context.Background(), sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(time.Second), time.Now().Add(time.Second))
 	started, finish, done := make(chan struct{}), make(chan struct{}), make(chan error)
 	var cleanup atomic.Int32
 	go func() {
@@ -83,7 +83,7 @@ func TestOIDCGenerationRefreshCloseRejectsLateCandidate(t *testing.T) {
 }
 
 func TestOIDCGenerationRefreshSingleFlight(t *testing.T) {
-	m := newOIDCGenerations(context.Background(), sessionRuntime{}, time.Now().Add(time.Second), time.Now().Add(time.Second))
+	m := newOIDCGenerations(context.Background(), sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(time.Second), time.Now().Add(time.Second))
 	defer m.close()
 	started, finish := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
@@ -91,7 +91,7 @@ func TestOIDCGenerationRefreshSingleFlight(t *testing.T) {
 		calls.Add(1)
 		close(started)
 		<-finish
-		return sessionRuntime{}, time.Now().Add(time.Second), nil
+		return sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(time.Second), nil
 	}
 	done := make(chan error, 2)
 	go func() { done <- m.refresh(context.Background(), build) }()
@@ -116,10 +116,10 @@ func TestOIDCGenerationRefreshSingleFlight(t *testing.T) {
 
 func TestOIDCGenerationRefreshCannotExtendFixedDeadline(t *testing.T) {
 	deadline := time.Now().Add(100 * time.Millisecond)
-	m := newOIDCGenerations(context.Background(), sessionRuntime{}, time.Now().Add(60*time.Millisecond), deadline)
+	m := newOIDCGenerations(context.Background(), sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(60*time.Millisecond), deadline)
 	defer m.close()
 	if err := m.refresh(context.Background(), func(context.Context) (sessionRuntime, time.Time, error) {
-		return sessionRuntime{}, time.Now().Add(time.Hour), nil
+		return sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(time.Hour), nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestOIDCGenerationRefreshCannotExtendFixedDeadline(t *testing.T) {
 }
 
 func TestOIDCFailedRefreshPublishesFailureBeforeWakingWaiters(t *testing.T) {
-	m := newOIDCGenerations(context.Background(), sessionRuntime{}, time.Now().Add(time.Minute), time.Now().Add(time.Minute))
+	m := newOIDCGenerations(context.Background(), sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Now().Add(time.Minute), time.Now().Add(time.Minute))
 	candidate := sessionRuntime{lifetime: &backendLifetime{}}
 	// Deliberately block candidate retirement after exchange completion. Failure
 	// must already be authoritative before any cleanup can finish.
@@ -164,7 +164,7 @@ func TestOIDCFailedRefreshPublishesFailureBeforeWakingWaiters(t *testing.T) {
 	go func() {
 		waiter <- m.refresh(waiterCtx, func(context.Context) (sessionRuntime, time.Time, error) {
 			t.Error("waiter started a second exchange")
-			return sessionRuntime{}, time.Time{}, errOIDCSession
+			return sessionRuntime{lifetime: &backendLifetime{cleanup: func() {}}}, time.Time{}, errOIDCSession
 		})
 	}()
 	<-waiterCtx.observed

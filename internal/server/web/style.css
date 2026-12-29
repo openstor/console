@@ -262,21 +262,21 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #c1d8
 .stopped-credential-fields input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 650px) { .management-fields { grid-template-columns: minmax(0, 1fr); } .objects-table, .objects-table.writable { min-width: 500px; } }
 
-/* Full-width console frame and overview. */
+/* Full-width dashboard frame and overview. */
 .shell { max-width: none; padding: 0; }
 .topbar { min-height: 58px; padding: 10px 24px; background: #202124; color: #fff; border: 0; }
 .brand { margin-right: auto; }
 .workspace { padding: 0 28px 28px; margin-left: 240px; color: #242833; }
 body { background: #101615; }
 .shell.connected { background: #f3f4f8; min-height: 100vh; }
-.console-navigation { position: fixed; top: 58px; bottom: 0; left: 0; width: 240px; background: #202124; color: #c5c8d0; padding: 22px 12px; overflow-y: auto; }
-.console-navigation h2 { color: #fff; margin: 0 12px 22px; font-size: 18px; }
+.dashboard-navigation { position: fixed; top: 58px; bottom: 0; left: 0; width: 240px; background: #202124; color: #c5c8d0; padding: 22px 12px; overflow-y: auto; }
+.dashboard-navigation h2 { color: #fff; margin: 0 12px 22px; font-size: 18px; }
 .navigation-item { display: block; width: 100%; text-align: left; background: transparent; border: 0; color: inherit; padding: 15px 18px; font-size: 15px; border-radius: 3px; }
 .navigation-item:hover { background: #2b2f37; }
 .navigation-item[aria-current="page"] { background: #2e3c59; color: #fff; }
 .navigation-group { font-size: 12px; color: #9096a3; margin: 28px 18px 8px; }
 .navigation-note { color: #9096a3; margin: 40px 18px 0; font-size: 12px; line-height: 1.8; }
-.navigation-collapsed .console-navigation { display: none; }
+.navigation-collapsed .dashboard-navigation { display: none; }
 .navigation-collapsed .workspace { margin-left: 0; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; padding: 24px 0; gap: 16px; }
 .page-heading h1 { font-size: 22px; margin: 0; letter-spacing: 0; }
@@ -319,14 +319,14 @@ body { background: #101615; }
 .workspace .danger-quiet:hover:not(:disabled) { background: #fff1ee; border-color: #d8a298; }
 @media (max-width: 1100px) {
   .workspace { margin-left: 210px; padding: 0 20px 24px; }
-  .console-navigation { width: 210px; }
+  .dashboard-navigation { width: 210px; }
   .overview-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 650px) {
   .topbar { padding: 12px; align-items: center; flex-wrap: wrap; }
   .topbar-right { width: 100%; justify-content: flex-start; }
-  .console-navigation { position: static; width: auto; margin: 0 -16px; padding: 14px; }
-  .console-navigation h2, .navigation-group, .navigation-note { display: none; }
+  .dashboard-navigation { position: static; width: auto; margin: 0 -16px; padding: 14px; }
+  .dashboard-navigation h2, .navigation-group, .navigation-note { display: none; }
   .navigation-item { display: inline-block; width: auto; padding: 12px; font-size: 13px; }
   .workspace { margin-left: 0; padding: 0 16px 20px; }
   .page-heading { padding: 20px 0; }
@@ -405,8 +405,8 @@ body { background: #101615; }
 .image-preview-stage img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; }
 .image-preview-controls { display: flex; justify-content: center; gap: 16px; align-items: center; padding-top: 20px; }
 @media (max-width: 650px) { .image-preview-controls { flex-wrap: wrap; gap: 8px; } }
-#console-language { color: inherit; background: transparent; border: 1px solid #555; padding: 5px 8px; font: inherit; }
-#console-language option { color: #222; background: white; }
+#dashboard-language { color: inherit; background: transparent; border: 1px solid #555; padding: 5px 8px; font: inherit; }
+#dashboard-language option { color: #222; background: white; }
 #preferences-status { max-width: 300px; font-size: 12px; color: #ffb45c; }
 
 /* Keep controls consistent across pages, dialogs, and language changes. */

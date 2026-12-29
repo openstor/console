@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/openstor/dashboard/internal/api"
 )
@@ -56,18 +55,7 @@ func (b *fakeIAMBackend) IAMAction(ctx context.Context, args api.IAMActionReques
 func iamServer(t *testing.T, writes bool) (*Server, *fakeIAMBackend, *http.Cookie, sessionReply) {
 	t.Helper()
 	b := &fakeIAMBackend{fakeMutationBackend: &fakeMutationBackend{fakeBackend: &fakeBackend{}}}
-	s, err := New(Config{Backend: b, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: writes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = s.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		if err := s.Wait(ctx); err != nil {
-			t.Error(err)
-		}
-	})
+	s := newTestServer(t, b, writes, nil)
 	cookie, reply := signIn(t, s)
 	return s, b, cookie, reply
 }
@@ -92,7 +80,6 @@ func TestIAMReadsAndMutationGuards(t *testing.T) {
 	if w := jobRequest(s, http.MethodPost, "/api/iam/actions", body, cookie, reply.CSRFToken); w.Code != 403 {
 		t.Fatal("read-only IAM write accepted")
 	}
-	s.writer = b
 	for _, sess := range s.sessions {
 		sess.runtime.writer = b
 	}
@@ -154,50 +141,45 @@ func TestIAMResumesReadsBeforeAcknowledgement(t *testing.T) {
 				t.Fatalf("read during acknowledgement: %d %s", read.Code, read.Body.String())
 			}
 		}}
-		r := testRequest(http.MethodPost, "/api/iam/actions", `{"action":"user.disable","user":"alice","confirmTarget":"alice"}`, cookie)
+		r := testRequest(http.MethodPost, "/api/iam/actions", `{"action":"user.create","user":"created-user","confirmTarget":"created-user"}`, cookie)
 		r.Header.Set("X-CSRF-Token", reply.CSRFToken)
 		s.ServeHTTP(w, r)
+		if w.Code != http.StatusOK && w.Code != http.StatusForbidden {
+			t.Fatalf("unexpected action status: %d %s", w.Code, w.Body.String())
+		}
 		if len(s.writeSlots) != 0 {
 			t.Fatal("write slots leaked")
 		}
 	}
 }
 
-func TestIAMRetiresOnlyAfterSuccessOrUnknownAndReservesAllWrites(t *testing.T) {
+func TestIAMFallbackActionReservesOneWriteSlotAndSanitizesFailures(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		restart bool
-		err     error
-		closed  bool
-		status  int
+		name   string
+		err    error
+		status int
 	}{
-		{"other-account", false, nil, false, 200},
-		{"current-account", true, nil, true, 200},
-		{"known-denial", true, &api.Error{Status: 403, Code: "AccessDenied", Message: "Denied."}, false, 403},
-		{"unknown", false, &api.Error{Status: 502, Code: "outcome_unknown", Message: "Unknown."}, true, 502},
-		{"untyped", false, errors.New("upstream secret must not leak"), true, 502},
+		{"confirmed", nil, 200},
+		{"known-denial", &api.Error{Status: 403, Code: "AccessDenied", Message: "Denied."}, 403},
+		{"unknown", &api.Error{Status: 502, Code: "outcome_unknown", Message: "Unknown."}, 502},
+		{"untyped", errors.New("upstream secret must not leak"), 502},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s, b, cookie, reply := iamServer(t, true)
 			b.action = func(_ context.Context, args api.IAMActionRequest) (api.IAMActionResult, error) {
-				if len(s.writeSlots) != cap(s.writeSlots) || !s.rotating {
-					t.Error("IAM did not reserve all write slots")
+				if len(s.writeSlots) != 1 {
+					t.Error("IAM did not reserve one write slot")
 				}
-				return api.IAMActionResult{Outcome: "confirmed", RestartRequired: test.restart}, test.err
+				return api.IAMActionResult{Outcome: "confirmed"}, test.err
 			}
-			w := jobRequest(s, http.MethodPost, "/api/iam/actions", `{"action":"user.disable","user":"alice","confirmTarget":"alice"}`, cookie, reply.CSRFToken)
+			w := jobRequest(s, http.MethodPost, "/api/iam/actions", `{"action":"user.create","user":"created-user","confirmTarget":"created-user"}`, cookie, reply.CSRFToken)
 			if w.Code != test.status || strings.Contains(w.Body.String(), "secret must not leak") {
 				t.Fatalf("unsafe result: %d %s", w.Code, w.Body.String())
 			}
 			select {
 			case <-s.Done():
-				if !test.closed {
-					t.Fatal("known rejection retired console")
-				}
+				t.Fatal("fallback action stopped the shared server")
 			default:
-				if test.closed {
-					t.Fatal("invalidated identity retained")
-				}
 			}
 			if len(s.writeSlots) != 0 {
 				t.Fatal("write slots leaked")
@@ -206,9 +188,11 @@ func TestIAMRetiresOnlyAfterSuccessOrUnknownAndReservesAllWrites(t *testing.T) {
 	}
 	s, b, cookie, reply := iamServer(t, true)
 	s.writeSlots <- struct{}{}
-	w := jobRequest(s, http.MethodPost, "/api/iam/actions", `{"action":"user.delete","user":"alice","confirmTarget":"alice"}`, cookie, reply.CSRFToken)
+	s.writeSlots <- struct{}{}
+	w := jobRequest(s, http.MethodPost, "/api/iam/actions", `{"action":"user.create","user":"created-user","confirmTarget":"created-user"}`, cookie, reply.CSRFToken)
 	<-s.writeSlots
-	if w.Code != 409 || b.writes.Load() != 0 {
-		t.Fatal("IAM invalidated credentials during active storage write")
+	<-s.writeSlots
+	if w.Code != 429 || b.writes.Load() != 0 {
+		t.Fatalf("busy IAM request dispatched or leaked slot: %d", w.Code)
 	}
 }

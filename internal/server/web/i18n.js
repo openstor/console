@@ -8,7 +8,7 @@
  ["Refresh snapshot", "刷新快照"],
  ["Loading server diagnostics…", "正在读取服务诊断…"],
  ["Snapshot loaded. Refresh to request current server values.", "快照已加载，刷新可读取服务端当前值。"],
- ["Your storage identity lacks admin:ServerInfo permission. Other console features remain available.", "当前存储身份没有 admin:ServerInfo 权限，其他控制台功能仍可使用。"],
+ ["Your storage identity lacks admin:ServerInfo permission. Other dashboard features remain available.", "当前存储身份没有 admin:ServerInfo 权限，其他仪表盘功能仍可使用。"],
  ["Server diagnostics are unavailable with this backend.", "当前后端不提供服务诊断。"],
  ["The storage server returned an invalid diagnostics response. Try refreshing.", "存储服务器返回的诊断响应无效，请尝试刷新。"],
  ["Uptime (seconds)", "运行时间（秒）"],
@@ -18,7 +18,7 @@
 
  ["YOUR STORAGE", "你的存储空间"],
  ["Read-only access. Your storage permissions apply to every operation.", "当前为只读模式，每项操作都受你的存储权限约束。"],
- ["Storage console", "存储控制台"],
+ ["Storage dashboard", "存储仪表盘"],
  ["Access key", "Access Key"],
  ["Secret key", "Secret Key"],
  ["Sign in to the configured storage server with your own IAM credentials.", "使用自己的 IAM 凭据登录已配置的存储服务器。"],
@@ -58,16 +58,16 @@
 ["This storage server cannot safely rename objects. Conditional copy and conditional delete support with Signature V4 are required.", "此存储服务暂不支持安全重命名，需要支持 Signature V4 条件复制和条件删除。"],
 ["The new object was copied, but source deletion was not confirmed. Check both names before retrying.", "新对象已复制，但未确认原对象删除成功。请检查两个名称后再操作。"],
   [
-    "Local console",
-    "本地控制台"
+    "Dashboard",
+    "仪表盘"
   ],
   [
-    "OpenStor · Local console",
-    "OpenStor · 本地控制台"
+    "OpenStor · Dashboard",
+    "OpenStor · 仪表盘"
   ],
   [
-    "OpenStor Local console",
-    "OpenStor 本地控制台"
+    "OpenStor Dashboard",
+    "OpenStor 仪表盘"
   ],
   [
     "● Read-only",
@@ -114,32 +114,32 @@
     "你的对象。"
   ],
   [
-    "Browse buckets, inspect objects, and download files from the alias selected in your OpenStor CLI terminal.",
-    "浏览存储桶、查看对象并下载文件，使用 OpenStor CLI 启动时选择的存储身份。"
+    "Browse buckets, inspect objects, and download files from your signed-in storage connection.",
+    "浏览存储桶、查看对象并下载文件，使用当前登录的存储身份。"
   ],
   [
-    "Connect to OpenStor CLI",
-    "连接 OpenStor CLI"
+    "Sign in",
+    "登录"
   ],
   [
     "Login code",
     "登录码"
   ],
   [
-    "Use the login code printed by",
+    "Sign in with your credentials from",
     "使用以下程序输出的登录码："
   ],
   [
-    ". Your storage credentials stay in the local OpenStor CLI process.",
-    "。存储凭据保留在本机 OpenStor CLI 进程中。"
+    "",
+    ""
   ],
   [
-    "Open console",
+    "Open dashboard",
     "打开控制台"
   ],
   [
-    "Writes are disabled by default. The OpenStor CLI process must explicitly enable them.",
-    "默认关闭写入，需由 OpenStor CLI 进程显式开启。"
+    "Writes are disabled by default. The dashboard process must explicitly enable them.",
+    "默认关闭写入，需由仪表盘进程显式开启。"
   ],
   [
     "Object storage",
@@ -170,7 +170,7 @@
     "账户与权限"
   ],
   [
-    "One connection · local session",
+    "One connection · active session",
     "单连接 · 本机会话"
   ],
   [
@@ -290,11 +290,11 @@
     "存储桶"
   ],
   [
-    "ONE ALIAS · ONE SESSION",
+    "ONE IDENTITY · ONE SESSION",
     "一个别名 · 一个会话"
   ],
   [
-    "Only the alias selected at startup is available here.",
+    "Only your signed-in storage identity is available here.",
     "这里只使用启动时选择的别名。"
   ],
   [
@@ -470,11 +470,11 @@
     "完整对象路径"
   ],
   [
-    "Local session download link",
+    "Session download link",
     "本机会话下载链接"
   ],
   [
-    "This link requires the current local session. Use Share link for external sharing.",
+    "This link requires the current dashboard session. Use Share link for external sharing.",
     "该链接需要当前本机登录会话。对外分享请使用“分享链接”。"
   ],
   [
@@ -490,7 +490,7 @@
     "分享链接"
   ],
   [
-    "Copy local link",
+    "Copy session link",
     "复制本机链接"
   ],
   [
@@ -526,8 +526,8 @@
     "完整配置"
   ],
   [
-    "The complete document is submitted as entered. Storage validates supported fields and may normalize the saved configuration. Reading over unsaved edits requires confirmation; a failed read keeps the draft. OpenStor CLI never retries a conflicting write automatically.",
-    "完整文档按输入内容提交，存储服务验证字段并可能规范化配置。覆盖未保存编辑前需确认；读取失败会保留草稿。OpenStor CLI 不自动重试冲突写入。"
+    "The complete document is submitted as entered. Storage validates supported fields and may normalize the saved configuration. Reading over unsaved edits requires confirmation; a failed read keeps the draft. The dashboard never retries a conflicting write automatically.",
+    "完整文档按输入内容提交，存储服务验证字段并可能规范化配置。覆盖未保存编辑前需确认；读取失败会保留草稿。仪表盘不自动重试冲突写入。"
   ],
   [
     "Review removal",
@@ -578,7 +578,7 @@
     "当前账户"
   ],
   [
-    "This local process uses the alias chosen in your terminal. Bucket summaries indicate access at the bucket root; storage checks the exact operation and its conditions.",
+    "Bucket summaries indicate access at the bucket root; storage checks the exact operation and its conditions.",
     "本机进程使用终端选择的别名。桶摘要反映桶根目录权限；具体操作及其条件由存储服务检查。"
   ],
   [
@@ -586,24 +586,24 @@
     "新的 Secret Key"
   ],
   [
-    "Use 8–128 UTF-8 bytes. Your access key stays the same. After rotation, update the alias in your terminal and restart openstor-console; its old sessions cannot be reused.",
-    "使用 8–128 个 UTF-8 字节。Access Key 保持不变。轮换后请更新别名并重启 openstor-console，旧会话失效。"
+    "Use 8–128 UTF-8 bytes. Your access key stays the same. After rotation, sign in again with the new secret; previous sessions cannot be reused.",
+    "使用 8–128 个 UTF-8 字节。Access Key 保持不变。轮换后请使用新密钥重新登录，旧会话失效。"
   ],
   [
     "Review secret rotation",
     "确认密钥轮换"
   ],
   [
-    "Rotate the secret for this process's current IAM identity? This stops the console and revokes all its local sessions. Stop active transfers and deletions before continuing.",
+    "Rotate the secret for your IAM identity? This ends your dashboard sessions. Stop active transfers and deletions before continuing.",
     "轮换当前 IAM 身份的密钥？这将停止控制台并注销所有会话。继续前请停止传输和删除任务。"
   ],
   [
-    "Rotate secret and stop console",
+    "Rotate secret",
     "轮换密钥并停止控制台"
   ],
   [
-    "Files are uploaded through the local OpenStor CLI process; credentials remain local.",
-    "文件通过本机 OpenStor CLI 进程上传，存储凭据保留在本机。"
+    "Files are uploaded through the dashboard process; storage credentials remain on the server.",
+    "文件通过仪表盘进程上传，存储凭据保留在服务端。"
   ],
   [
     "Enter a known bucket name directly. Storage validates upload permission.",
@@ -754,8 +754,8 @@
     "下载为 ZIP"
   ],
   [
-    "OpenStor CLI prepares a complete ZIP before download.",
-    "OpenStor CLI 先准备完整 ZIP，再提供下载。"
+    "The dashboard prepares a complete ZIP before download.",
+    "仪表盘先准备完整 ZIP，再提供下载。"
   ],
   [
     "Up to 1,000 objects and 5 GiB are supported.",
@@ -858,7 +858,7 @@
     "保存新凭据"
   ],
   [
-    "Storage confirmed the change and stopped this console connection. Save this new credential now; it will be cleared when you close this window or leave the page. Verify your selected identity and restart openstor-console before continuing.",
+    "Storage confirmed the change and ended this dashboard session. Save this new credential now; it will be cleared when you close this window or leave the page. Sign in again with the current secret before continuing.",
     "存储已确认修改并停止此控制台连接。请立即保存新凭据；关闭窗口或离开页面后会清除。确认身份后重启控制台再继续。"
   ],
   [
@@ -898,7 +898,7 @@
     "复制文件链接"
   ],
   [
-    "Local session download link copied.",
+    "Session download link copied.",
     "已复制本机会话下载链接。"
   ],
   [
@@ -922,16 +922,16 @@
     "展开或收起导航"
   ],
   [
-    "OpenStor local console home",
-    "OpenStor 本地控制台首页"
+    "OpenStor Dashboard home",
+    "OpenStor 仪表盘首页"
   ],
   [
     "Storage browser",
     "存储浏览器"
   ],
   [
-    "Console navigation",
-    "控制台导航"
+    "Dashboard navigation",
+    "仪表盘导航"
   ],
   [
     "File upload",
@@ -962,11 +962,11 @@
     "会话已过期。"
   ],
   [
-    "Unable to reach the local OpenStor CLI console. Check that OpenStor CLI is still running.",
-    "无法连接本机 OpenStor Console，请确认进程仍在运行。"
+    "Unable to reach the OpenStor Dashboard. Check that the dashboard process is still running.",
+    "无法连接 OpenStor Dashboard，请确认进程仍在运行。"
   ],
   [
-    "The local console returned an unexpected response. Try refreshing.",
+    "The dashboard returned an unexpected response. Try refreshing.",
     "控制台返回了异常响应，请尝试刷新。"
   ],
   [
@@ -1090,15 +1090,15 @@
     "删除计划固定下列对象路径，执行时删除这些路径的当前对象版本。 A same-key replacement made after planning may also be deleted. New keys outside this list are not included."
   ],
   [
-    "Your local session has changed. Enter the login code from your OpenStor CLI terminal to reconnect.",
-    "本机会话已变化，请输入 OpenStor CLI 终端中的登录码重新连接。"
+    "Your session has changed. Sign in again to reconnect.",
+    "会话已变化，请重新登录。"
   ],
   [
-    "Your session has expired. Enter the login code from your OpenStor CLI terminal to reconnect.",
-    "会话已过期，请输入 OpenStor CLI 终端中的登录码重新连接。"
+    "Your session has expired. Sign in again to reconnect.",
+    "会话已过期，请重新登录。"
   ],
   [
-    "The local console returned an invalid session.",
+    "The dashboard returned an invalid session.",
     "本机控制台返回了无效会话。"
   ],
   [
@@ -1106,8 +1106,8 @@
     "只读浏览。"
   ],
   [
-    "Writes enabled by the local OpenStor CLI process.",
-    "本机 OpenStor CLI 进程已启用写入。"
+    "Writes enabled by the dashboard process.",
+    "仪表盘进程已启用写入。"
   ],
   [
     "No permission summary is available for this bucket. Browsing remains available.",
@@ -1158,7 +1158,7 @@
     "加载期间可以切换桶或前缀。"
   ],
   [
-    "The local console returned an invalid object page.",
+    "The dashboard returned an invalid object page.",
     "控制台返回了无效对象列表。"
   ],
   [
@@ -1178,15 +1178,15 @@
     "你没有列出此位置的权限，请尝试允许访问的前缀。"
   ],
   [
-    "Check the local OpenStor CLI process and try again.",
-    "请检查本机 OpenStor CLI 进程后重试。"
+    "Check the dashboard process and try again.",
+    "请检查仪表盘进程后重试。"
   ],
   [
     "Loading buckets…",
     "正在加载存储桶…"
   ],
   [
-    "The local console returned an invalid bucket list.",
+    "The dashboard returned an invalid bucket list.",
     "控制台返回了无效存储桶列表。"
   ],
   [
@@ -1194,7 +1194,7 @@
     "没有可用存储桶"
   ],
   [
-    "No buckets were returned for the selected alias and identity.",
+    "No buckets were returned for the signed-in identity.",
     "当前别名及身份未返回存储桶。"
   ],
   [
@@ -1202,8 +1202,8 @@
     "存储桶不可用"
   ],
   [
-    "Use Refresh to retry the bucket list. OpenStor CLI uses the identity configured for this alias.",
-    "点击刷新重试桶列表，OpenStor CLI 使用此别名配置的身份。"
+    "Use Refresh to retry the bucket list. The dashboard uses your signed-in storage identity.",
+    "点击刷新重试桶列表，仪表盘使用当前登录的存储身份。"
   ],
   [
     "Permission summary unavailable.",
@@ -1214,11 +1214,11 @@
     "权限摘要不可用，仍可尝试浏览和下载。"
   ],
   [
-    "The local session has changed.",
+    "The session has changed.",
     "本机会话已变化。"
   ],
   [
-    "Allow pop-ups for this local console, then try the download again.",
+    "Allow pop-ups for this dashboard, then try the download again.",
     "请允许本机控制台弹出窗口后重试下载。"
   ],
   [
@@ -1226,7 +1226,7 @@
     "已请求下载；若对象不可用或无访问权限，错误将在新标签页显示。"
   ],
   [
-    "The console returned an invalid task status. Check the object list before retrying a write.",
+    "The dashboard returned an invalid task status. Check the object list before retrying a write.",
     "控制台返回了无效任务状态，重试写入前请检查对象列表。"
   ],
   [
@@ -1270,16 +1270,16 @@
     "文件已发送 · 等待存储结果"
   ],
   [
-    "Sending file to OpenStor CLI",
-    "正在向 OpenStor CLI 发送文件"
+    "Sending file to the dashboard",
+    "正在向仪表盘发送文件"
   ],
   [
     "Unknown status",
     "未知状态"
   ],
   [
-    "File transfer from browser to OpenStor CLI; storage completion is shown separately",
-    "文件从浏览器传输至 OpenStor CLI，存储完成状态单独显示"
+    "File transfer from browser to dashboard; storage completion is shown separately",
+    "文件从浏览器传输至仪表盘，存储完成状态单独显示"
   ],
   [
     "Replacement allowed",
@@ -1410,7 +1410,7 @@
     "输入桶名并选择配置项，每项配置分别检查权限。"
   ],
   [
-    "The local console returned an invalid setting. No change can be submitted.",
+    "The dashboard returned an invalid setting. No change can be submitted.",
     "控制台返回了无效配置，无法提交修改。"
   ],
   [
@@ -1422,7 +1422,7 @@
     "未保存配置"
   ],
   [
-    "This console is read-only.",
+    "This dashboard is read-only.",
     "当前控制台为只读模式。"
   ],
   [
@@ -1478,7 +1478,7 @@
     "正在应用已确认配置…"
   ],
   [
-    "The local console returned an unexpected update response. Its outcome is unknown.",
+    "The dashboard returned an unexpected update response. Its outcome is unknown.",
     "控制台返回了异常更新响应，结果未知。"
   ],
   [
@@ -1532,13 +1532,13 @@
   ["Your secret was changed. Your sessions have ended. Sign in with the new secret.", "密钥已修改，你的会话已结束。请使用新密钥重新登录。"],
   ["The secret change could not be confirmed. Your sessions have ended. Verify the current secret before signing in; do not repeat the change automatically.", "无法确认改密结果，你的会话已结束。请核实当前密钥后重新登录，不要自动重试改密。"],
   ["Changing your secret and ending your sessions…", "正在修改密钥并结束你的会话…"],
-  ["Change your IAM secret? All your sessions on this console will end. Other users remain signed in. Complete active writes before continuing.", "确认修改你的 IAM 密钥？你在此控制台的所有会话都会结束，其他用户保持登录。请先完成正在进行的写入。"],
+  ["Change your IAM secret? All your sessions on this dashboard will end. Other users remain signed in. Complete active writes before continuing.", "确认修改你的 IAM 密钥？你在此仪表盘的所有会话都会结束，其他用户保持登录。请先完成正在进行的写入。"],
   ["Change secret and sign out", "修改密钥并退出登录"],
   ["The IAM operation outcome is unknown. Verify the exact target before making another request. This request was not repeated.", "IAM 操作结果不明，请核实准确目标后再发起请求。本次请求没有自动重试。"],
   ["Unable to verify your identity. Try again when the storage service is available.", "暂时无法验证身份，请在存储服务恢复后重试。"],
-  ["Changing your secret ends all your sessions on this console. Other users remain signed in.", "修改密钥会结束你在此控制台的全部会话，其他用户保持登录。"],
+  ["Changing your secret ends all your sessions on this dashboard. Other users remain signed in.", "修改密钥会结束你在此控制台的全部会话，其他用户保持登录。"],
   [
-    "This local console is read-only. Secret rotation is disabled.",
+    "This dashboard is read-only. Secret rotation is disabled.",
     "本机控制台为只读模式，密钥轮换已禁用。"
   ],
   [
@@ -1554,8 +1554,8 @@
     "存储服务不允许此身份轮换密钥。"
   ],
   [
-    "Secret rotation changes only this IAM user's secret and preserves its account status. OpenStor CLI does not write the new secret to your alias file.",
-    "轮换仅修改此 IAM 用户密钥，保留账户状态。OpenStor CLI 不将新密钥写入别名文件。"
+    "Secret rotation changes only this IAM user's secret and preserves its account status. The dashboard does not store the new secret in your browser.",
+    "轮换仅修改此 IAM 用户密钥，保留账户状态。仪表盘不会在浏览器中保存新密钥。"
   ],
   [
     "Account information is unavailable. Bucket browsing remains independent; secret rotation is disabled.",
@@ -1566,11 +1566,11 @@
     "无法刷新当前身份信息，密钥轮换已禁用。"
   ],
   [
-    "The storage server confirmed secret rotation. All local sessions have ended. Update this alias's secret in your terminal and restart openstor-console.",
-    "存储服务已确认密钥轮换，所有会话已结束。请在终端更新别名密钥并重启 openstor-console。"
+    "The storage server confirmed secret rotation. All of your sessions have ended. Sign in again with the new secret.",
+    "存储服务已确认密钥轮换，所有会话已结束。请使用新密钥重新登录。"
   ],
   [
-    "The secret rotation outcome is unknown. This console has stopped using the old identity. Verify which secret works in your terminal, update the alias, and restart openstor-console. Do not repeat this request automatically.",
+    "The secret rotation outcome is unknown. The dashboard has stopped using the old credentials. Verify which secret works and sign in again with the current secret. Do not repeat this request automatically.",
     "密钥轮换结果未知，控制台已停止使用旧身份。请在终端确认有效密钥、更新别名并重启。请勿自动重复请求。"
   ],
   [
@@ -1578,7 +1578,7 @@
     "请输入 8–128 个 UTF-8 字节的新密钥。"
   ],
   [
-    "Rotating the secret and stopping this console…",
+    "Rotating the secret…",
     "正在轮换密钥并停止控制台…"
   ],
   [
@@ -1586,8 +1586,8 @@
     "轮换前请停止传输及删除，任务结束后重新输入新密钥。"
   ],
   [
-    "Enter an exact known bucket name, even if listing buckets is not allowed. Only an empty bucket can be deleted. Objects, historical versions, and delete markers must be removed separately. OpenStor CLI never empties the bucket automatically.",
-    "可直接输入已知桶名。仅能删除空桶；对象、历史版本和删除标记需单独移除，OpenStor CLI 不自动清空桶。"
+    "Enter an exact known bucket name, even if listing buckets is not allowed. Only an empty bucket can be deleted. Objects, historical versions, and delete markers must be removed separately. The dashboard never empties the bucket automatically.",
+    "可直接输入已知桶名。仅能删除空桶；对象、历史版本和删除标记需单独移除，仪表盘不自动清空桶。"
   ],
   [
     "A new bucket starts private. Use 3–63 lowercase letters, digits, dots, or hyphens; begin and end with a letter or digit.",
@@ -1614,7 +1614,7 @@
     "正在加载版本…"
   ],
   [
-    "The console returned an invalid version list.",
+    "The dashboard returned an invalid version list.",
     "控制台返回了无效版本列表。"
   ],
   [
@@ -1638,7 +1638,7 @@
     "正在创建下载链接…"
   ],
   [
-    "The console returned an invalid share link.",
+    "The dashboard returned an invalid share link.",
     "控制台返回了无效分享链接。"
   ],
   [
@@ -1690,11 +1690,11 @@
     "压缩包准备失败。"
   ],
   [
-    "The console returned an invalid archive status.",
+    "The dashboard returned an invalid archive status.",
     "控制台返回了无效压缩包状态。"
   ],
   [
-    "The console returned an invalid ZIP task list.",
+    "The dashboard returned an invalid ZIP task list.",
     "控制台返回了无效 ZIP 任务列表。"
   ],
   [
@@ -1854,7 +1854,7 @@
     "正在加载访问记录…"
   ],
   [
-    "The console returned invalid access records.",
+    "The dashboard returned invalid access records.",
     "控制台返回了无效访问记录。"
   ],
   [
@@ -1878,8 +1878,8 @@
     "修改结果未确认，重试前请检查存储。"
   ],
   [
-    "The current credentials changed. Update the alias in your terminal and restart openstor-console before continuing.",
-    "当前凭据已变化，请在终端更新别名并重启 openstor-console。"
+    "The current credentials changed. Sign in again with the current secret before continuing.",
+    "当前凭据已变化，请使用当前密钥重新登录。"
   ],
   [
     "Change confirmed by storage.",
@@ -1890,8 +1890,8 @@
     "修改已确认，再次修改前请读取当前绑定。"
   ],
   [
-    "The credential change outcome is unconfirmed. Verify which secret works, update the alias, and restart openstor-console. This action will not be repeated.",
-    "凭据修改结果未确认。请确认有效密钥、更新别名并重启 openstor-console，此操作不会重复。"
+    "The credential change outcome is unconfirmed. Verify which secret works and sign in again with the current secret. This action will not be repeated.",
+    "凭据修改结果未确认。请确认有效密钥并使用当前密钥重新登录，此操作不会重复。"
   ],
   [
     "Read current bindings before another change. Your policy draft is preserved; no conflicting change is retried automatically.",
@@ -1906,7 +1906,7 @@
     "正在读取当前策略绑定…"
   ],
   [
-    "The console returned invalid policy bindings.",
+    "The dashboard returned invalid policy bindings.",
     "控制台返回了无效策略绑定。"
   ],
   [
@@ -1922,8 +1922,8 @@
     "隐藏密钥"
   ],
   [
-    "You are logged out. Use the code from your OpenStor CLI terminal to reconnect.",
-    "已退出登录，请使用 OpenStor CLI 终端中的登录码重新连接。"
+    "You are logged out. Sign in again to reconnect.",
+    "已退出登录，请重新登录。"
   ],
   [
     "Choose a file and enter an exact bucket and full object key.",
@@ -1962,8 +1962,8 @@
     "只读浏览。下载由浏览器管理，下载错误在新标签页显示。"
   ],
   [
-    "Writes enabled by the local OpenStor CLI process. Downloads use your browser’s download manager. Download errors open in a separate tab.",
-    "本机 OpenStor CLI 进程已开启写入。下载由浏览器管理，下载错误在新标签页显示。"
+    "Writes enabled by the dashboard process. Downloads use your browser’s download manager. Download errors open in a separate tab.",
+    "仪表盘进程已开启写入。下载由浏览器管理，下载错误在新标签页显示。"
   ]
 ];
  const english = new Map(pairs.map(([en,zh]) => [zh,en]));
@@ -1971,7 +1971,7 @@
  let language = "zh";
  const sources = new WeakMap();
  const attributes = new WeakMap();
- const excluded = "[data-no-i18n],pre,code,textarea,#console-language,#diagnostics-body,#alias-name,#object-info-key,#object-info-bucket,#object-info-etag,#object-info-type,#image-preview-title,#upload-selected-name,#upload-bucket,#replace-key,#replace-bucket,#delete-items,#archive-items,#iam-result-access,#iam-result-secret,#stopped-result-access,#stopped-result-secret";
+ const excluded = "[data-no-i18n],pre,code,textarea,#dashboard-language,#diagnostics-body,#alias-name,#object-info-key,#object-info-bucket,#object-info-etag,#object-info-type,#image-preview-title,#upload-selected-name,#upload-bucket,#replace-key,#replace-bucket,#delete-items,#archive-items,#iam-result-access,#iam-result-secret,#stopped-result-access,#stopped-result-secret";
  function translate(text) {
    const leading = text.match(/^\s*/)[0], trailing = text.match(/\s*$/)[0];
    const trimmed = text.trim();
@@ -2008,7 +2008,7 @@
        [/^(\d+) objects selected$/, m => `已选择 ${m[1]} 个对象`],
        [/^Up to (.*) objects and (.*) are supported\.$/, m => `最多支持 ${m[1]} 个对象和 ${m[2]}。`],
        [/^(.*) selected\. Maximum file size: (.*)\.$/, m => `已选择 ${m[1]}。最大文件大小：${m[2]}。`],
-       [/^The selected file exceeds this console’s (.*) upload limit\.$/, m => `所选文件超过此控制台的 ${m[1]} 上传限制。`],
+       [/^The selected file exceeds this dashboard’s (.*) upload limit\.$/, m => `所选文件超过此仪表盘的 ${m[1]} 上传限制。`],
        [/^Expires (.*)\. Temporary credentials may expire sooner\.$/, m => `到期时间：${m[1]}。临时凭据可能更早失效。`],
        [/^(\d+) selected objects?$/, m => `已选择 ${m[1]} 个对象`],
        [/^(\d+) objects$/, m => `${m[1]} 个对象`],
@@ -2050,12 +2050,12 @@
  }
  function setLanguage(value) {
    if (value !== "en" && value !== "zh") return;
-   language = value; document.title = document.body?.dataset?.authMode === "native" ? (value === "zh" ? "OpenStor · 存储控制台" : "OpenStor · Storage console") : (value === "zh" ? "OpenStor · 本地控制台" : "OpenStor · Local console"); document.documentElement.lang = value === "zh" ? "zh-CN" : "en";
-   const select = document.getElementById("console-language"); if(select) select.value = value;
+   language = value; document.title = document.body?.dataset?.authMode === "native" ? (value === "zh" ? "OpenStor · 存储仪表盘" : "OpenStor · Storage dashboard") : (value === "zh" ? "OpenStor · 仪表盘" : "OpenStor · Dashboard"); document.documentElement.lang = value === "zh" ? "zh-CN" : "en";
+   const select = document.getElementById("dashboard-language"); if(select) select.value = value;
    refresh();
  }
  window.OCI18n = {setLanguage,translate,refresh,language:()=>language};
- const select = document.getElementById("console-language");
+ const select = document.getElementById("dashboard-language");
  if (select) select.addEventListener("change", () => {setLanguage(select.value);window.dispatchEvent(new CustomEvent("openstor-language-change",{detail:language}));});
  setLanguage(language);
  if (typeof MutationObserver !== "undefined") {

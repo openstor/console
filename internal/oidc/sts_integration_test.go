@@ -26,11 +26,11 @@ import (
 // This opt-in test starts a disposable real OpenStor and a controlled TLS IdP.
 // It is protocol acceptance, not console session or third-party IdP acceptance.
 func TestOpenStorSTSIntegration(t *testing.T) {
-	binary := os.Getenv("OPENSTOR_CLI_OIDC_TEST_SERVER")
+	binary := os.Getenv("OPENSTOR_DASHBOARD_OIDC_TEST_SERVER")
 	if binary == "" {
-		t.Skip("set OPENSTOR_CLI_OIDC_TEST_SERVER to a built OpenStor binary")
+		t.Skip("set OPENSTOR_DASHBOARD_OIDC_TEST_SERVER to a built OpenStor binary")
 	}
-	source := os.Getenv("OPENSTOR_CLI_OIDC_TEST_SERVER_SOURCE")
+	source := os.Getenv("OPENSTOR_DASHBOARD_OIDC_TEST_SERVER_SOURCE")
 	if len(source) != 40 {
 		t.Fatal("supply the server's 40-character source commit for the evidence record")
 	}
@@ -70,7 +70,7 @@ func TestOpenStorSTSIntegration(t *testing.T) {
 	defer cancel()
 	command := exec.CommandContext(ctx, binary, "server", "--address", address, "--certs-dir", certs, filepath.Join(root, "data"))
 	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "OPENSTOR_") && !strings.HasPrefix(v, "OPENSTOR_CLI_") && !strings.HasPrefix(v, "OPENSTOR_CLI_") {
+		if !strings.HasPrefix(v, "OPENSTOR_") {
 			command.Env = append(command.Env, v)
 		}
 	}

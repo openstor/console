@@ -1,5 +1,5 @@
 // Package oidc implements a deliberately narrow authorization-code / RS256
-// profile. It does not install console routes or establish console sessions.
+// profile. It does not install dashboard routes or establish dashboard sessions.
 package oidc
 
 import (

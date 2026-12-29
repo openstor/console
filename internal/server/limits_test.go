@@ -10,11 +10,7 @@ import (
 
 func TestUploadLimitDefaultAndConfiguredCeilingStayIndependentOfServerObjectLimit(t *testing.T) {
 	backend := &fakeMutationBackend{fakeBackend: &fakeBackend{}}
-	defaultServer, err := New(Config{Backend: backend, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer defaultServer.Close()
+	defaultServer := newTestServer(t, backend, true, nil)
 	cookie, reply := signIn(t, defaultServer)
 	if reply.MaxUploadSize != 1<<30 {
 		t.Fatalf("default max upload size = %d, want 1 GiB", reply.MaxUploadSize)
@@ -30,11 +26,7 @@ func TestUploadLimitDefaultAndConfiguredCeilingStayIndependentOfServerObjectLimi
 		}
 	}
 
-	configured, err := New(Config{Backend: backend, Alias: "local", BaseURL: testOrigin, LoginCode: "test-login-code", AllowWrites: true, MaxUploadSize: 5 << 30})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer configured.Close()
+	configured := newTestServer(t, backend, true, func(c *Config) { c.MaxUploadSize = 5 << 30 })
 	cookie, reply = signIn(t, configured)
 	if reply.MaxUploadSize != 5<<30 {
 		t.Fatalf("configured max upload size = %d, want 5 GiB", reply.MaxUploadSize)

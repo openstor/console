@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
@@ -137,7 +138,15 @@ func gatedDownloadConsole(t *testing.T, backend api.Backend, mode string) (*Serv
 	t.Helper()
 	var handler *Server
 	finished := make(chan struct{})
-	native := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var native *httptest.Server
+	native = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addr := native.Listener.Addr().String()
+		if r.TLS == nil {
+			r.TLS = &tls.ConnectionState{}
+		}
+		if r.Header.Get("Origin") == "http://"+addr {
+			r.Header.Set("Origin", "https://"+addr)
+		}
 		if r.URL.Path == "/api/download" {
 			defer close(finished)
 		}
@@ -145,8 +154,9 @@ func gatedDownloadConsole(t *testing.T, backend api.Backend, mode string) (*Serv
 	}))
 	gate := &responseGateListener{Listener: native.Listener, mode: mode, entered: make(chan time.Time, 1)}
 	native.Listener = gate
+	origin := "https://" + native.Listener.Addr().String()
 	var err error
-	handler, err = New(Config{Backend: backend, Alias: "local", BaseURL: "http://" + native.Listener.Addr().String(), LoginCode: "test-login-code"})
+	handler, err = New(testNativeConfig(backend, false, func(c *Config) { c.BaseURL = origin }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +170,7 @@ func TestEmptyDownloadHeadersFlushUnderCancelableDeadline(t *testing.T) {
 		return api.Object{Body: io.NopCloser(strings.NewReader("")), Size: 0}, nil
 	}}
 	handler, native, gate, finished := gatedDownloadConsole(t, backend, "headers")
-	login, _ := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+	login, _ := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 	// A GET on a reused login connection may be retried when cancellation
 	// prevents any response headers from arriving. Test a single fresh request.
 	native.Client().CloseIdleConnections()
@@ -199,7 +209,7 @@ func TestUnknownDownloadFinalChunkRetainsWriteDeadline(t *testing.T) {
 		return api.Object{Body: io.NopCloser(strings.NewReader("payload")), Size: -1}, nil
 	}}
 	_, native, gate, finished := gatedDownloadConsole(t, backend, "final-chunk")
-	login, _ := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+	login, _ := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 	request, _ := http.NewRequest(http.MethodGet, native.URL+"/api/download?bucket=bucket&key=unknown", nil)
 	request.AddCookie(login.Cookies()[0])
 	response, err := native.Client().Do(request)
@@ -245,7 +255,7 @@ func TestEmptyAndUnknownDownloadsCompleteAndAllowConnectionReuse(t *testing.T) {
 				return api.Object{Body: io.NopCloser(strings.NewReader(payload)), Size: size}, nil
 			}}
 			_, native, listener, _ := gatedDownloadConsole(t, backend, "")
-			login, _ := nativeJSON(t, native, "/api/login", map[string]string{"code": "test-login-code"}, nil, "")
+			login, _ := nativeJSON(t, native, "/api/login", map[string]string{"accessKey": "test-user", "secretKey": "test-password"}, nil, "")
 			for _, path := range []string{"/api/download?bucket=bucket&key=key", "/api/session"} {
 				request, _ := http.NewRequest(http.MethodGet, native.URL+path, nil)
 				request.AddCookie(login.Cookies()[0])
