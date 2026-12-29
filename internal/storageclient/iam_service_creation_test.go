@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
@@ -20,8 +20,8 @@ func TestRelationshipServiceCreationSingleDispatchProtectedAck(t *testing.T) {
 	for _, scenario := range []string{"confirmed", "supplied-secret", "missing-marker", "duplicate-marker", "wrong-parent", "wrong-key", "session-token", "expiration", "disabled", "duplicate-credential", "unexpected-field", "conflict", "stale-proof", "collision", "unknown-conflict", "unknown", "denied"} {
 		t.Run(scenario, func(t *testing.T) {
 			var writes atomic.Int32
-			relation := consoleapi.IAMRelationships{Kind: "user", Target: "parent", State: "known", CoupledServiceCreation: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"parent"}}
-			args := consoleapi.IAMActionRequest{Action: "service-account.create", User: "parent", AccessKey: "new-child", ConfirmTarget: "parent"}
+			relation := api.IAMRelationships{Kind: "user", Target: "parent", State: "known", CoupledServiceCreation: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"parent"}}
+			args := api.IAMActionRequest{Action: "service-account.create", User: "parent", AccessKey: "new-child", ConfirmTarget: "parent"}
 			if scenario == "supplied-secret" {
 				args.SecretKey = "supplied-secret-123"
 			}
@@ -116,7 +116,7 @@ func TestRelationshipServiceCreationSingleDispatchProtectedAck(t *testing.T) {
 				}
 				return
 			}
-			var failure *consoleapi.Error
+			var failure *api.Error
 			code := "outcome_unknown"
 			if scenario == "conflict" || scenario == "stale-proof" || scenario == "collision" {
 				code = "identity_revision_conflict"
@@ -141,7 +141,7 @@ func TestRelationshipServiceCreationMissingCapabilityNeverDispatches(t *testing.
 	}
 	defer client.Close()
 	for _, scenario := range []string{"missing-cap", "expired", "wrong-parent", "wrong-namespace", "missing-parent-scope"} {
-		relation := consoleapi.IAMRelationships{Kind: "user", Target: "parent", State: "known", CoupledServiceCreation: true, StorageTarget: client.IAMStorageTarget(), Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(time.Minute), AffectedAccessKeys: []string{"parent"}}
+		relation := api.IAMRelationships{Kind: "user", Target: "parent", State: "known", CoupledServiceCreation: true, StorageTarget: client.IAMStorageTarget(), Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(time.Minute), AffectedAccessKeys: []string{"parent"}}
 		switch scenario {
 		case "missing-cap":
 			relation.CoupledServiceCreation = false
@@ -154,7 +154,7 @@ func TestRelationshipServiceCreationMissingCapabilityNeverDispatches(t *testing.
 		case "missing-parent-scope":
 			relation.AffectedAccessKeys = []string{"child"}
 		}
-		_, err := client.IAMCreateRelationshipServiceAccount(context.Background(), consoleapi.IAMActionRequest{Action: "service-account.create", User: "parent", AccessKey: "new-child", ConfirmTarget: "parent"}, relation)
+		_, err := client.IAMCreateRelationshipServiceAccount(context.Background(), api.IAMActionRequest{Action: "service-account.create", User: "parent", AccessKey: "new-child", ConfirmTarget: "parent"}, relation)
 		if err == nil {
 			t.Fatal("untrusted create accepted", scenario)
 		}

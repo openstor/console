@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 )
@@ -17,15 +17,15 @@ const (
 	conditionalDeleteHeader = "X-OpenStor-Conditional-Delete"
 )
 
-func renameUnsupported() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusNotImplemented, Code: "rename_unsupported", Message: "This storage server cannot safely rename objects. Conditional copy and conditional delete support with Signature V4 are required."}
+func renameUnsupported() *api.Error {
+	return &api.Error{Status: http.StatusNotImplemented, Code: "rename_unsupported", Message: "This storage server cannot safely rename objects. Conditional copy and conditional delete support with Signature V4 are required."}
 }
 
-func renamePartial(changed bool) *consoleapi.Error {
+func renamePartial(changed bool) *api.Error {
 	if changed {
-		return &consoleapi.Error{Status: http.StatusConflict, Code: "rename_partial", Message: "The new object was copied, but the source changed or disappeared before deletion. Refresh both names before retrying."}
+		return &api.Error{Status: http.StatusConflict, Code: "rename_partial", Message: "The new object was copied, but the source changed or disappeared before deletion. Refresh both names before retrying."}
 	}
-	return &consoleapi.Error{Status: http.StatusBadGateway, Code: "rename_partial", Message: "The new object was copied, but source deletion was not confirmed. Check both names before retrying."}
+	return &api.Error{Status: http.StatusBadGateway, Code: "rename_partial", Message: "The new object was copied, but source deletion was not confirmed. Check both names before retrying."}
 }
 
 func (c *Client) statRenameObject(ctx context.Context, bucket, key string) (minio.ObjectInfo, *conditionalCapability, error) {
@@ -71,7 +71,7 @@ func (c *Client) RenameObject(ctx context.Context, bucket, key, newKey, etag str
 	source, sourceCapability, err := c.statRenameObject(ctx, bucket, key)
 	if err != nil {
 		if source.IsDeleteMarker || minio.ToErrorResponse(err).Code == "MethodNotAllowed" {
-			return &consoleapi.Error{Status: http.StatusConflict, Code: "rename_conflict", Message: "The selected object is a deletion marker and cannot be renamed. Refresh the list and try again."}
+			return &api.Error{Status: http.StatusConflict, Code: "rename_conflict", Message: "The selected object is a deletion marker and cannot be renamed. Refresh the list and try again."}
 		}
 		return normalizeError(err)
 	}
@@ -82,7 +82,7 @@ func (c *Client) RenameObject(ctx context.Context, bucket, key, newKey, etag str
 		return referenceChanged()
 	}
 	if source.Size > maxUploadSize {
-		return &consoleapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "rename_too_large", Message: "Rename supports objects up to 5 GiB."}
+		return &api.Error{Status: http.StatusRequestEntityTooLarge, Code: "rename_too_large", Message: "Rename supports objects up to 5 GiB."}
 	}
 	opts := minio.PutObjectOptions{}
 	opts.SetMatchETagExcept("*")
@@ -90,7 +90,7 @@ func (c *Client) RenameObject(ctx context.Context, bucket, key, newKey, etag str
 	copied, err := core.CopyObject(ctx, bucket, key, bucket, newKey, map[string]string{"If-None-Match": "*", "X-Amz-Copy-Source-If-Match": "\"" + etag + "\""}, minio.CopySrcOptions{MatchETag: etag}, opts)
 	if err != nil {
 		if response := minio.ToErrorResponse(err); response.Code == "PreconditionFailed" || response.Code == "ConditionalRequestConflict" {
-			return &consoleapi.Error{Status: http.StatusConflict, Code: "rename_conflict", Message: "The source changed or an object appeared at the new name. Refresh both names before retrying."}
+			return &api.Error{Status: http.StatusConflict, Code: "rename_conflict", Message: "The source changed or an object appeared at the new name. Refresh both names before retrying."}
 		}
 		return mutationFailure(err)
 	}

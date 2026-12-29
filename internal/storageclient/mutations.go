@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 )
@@ -27,7 +27,7 @@ const (
 	uploadCleanupTimeout = 5 * time.Second
 )
 
-var _ consoleapi.MutationBackend = (*Client)(nil)
+var _ api.MutationBackend = (*Client)(nil)
 
 type capabilityContextKey struct{}
 type conditionalCapability struct {
@@ -57,15 +57,15 @@ func validMutationTarget(bucket, key string) bool {
 	return s3utils.CheckValidBucketName(bucket) == nil && s3utils.CheckValidObjectName(key) == nil && !strings.ContainsRune(key, 0)
 }
 
-func objectExists() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusConflict, Code: "object_exists", Message: "An object already exists at this key. Confirm overwrite before uploading."}
+func objectExists() *api.Error {
+	return &api.Error{Status: http.StatusConflict, Code: "object_exists", Message: "An object already exists at this key. Confirm overwrite before uploading."}
 }
 
-func outcomeUnknown() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusBadGateway, Code: "outcome_unknown", Message: "The storage server did not confirm the result. Check the object before retrying."}
+func outcomeUnknown() *api.Error {
+	return &api.Error{Status: http.StatusBadGateway, Code: "outcome_unknown", Message: "The storage server did not confirm the result. Check the object before retrying."}
 }
 
-func mutationFailure(err error) *consoleapi.Error {
+func mutationFailure(err error) *api.Error {
 	// A parsed S3 failure is explicit. A lost response, malformed acknowledgement
 	// or cancellation after dispatch cannot establish whether a write committed.
 	if response := minio.ToErrorResponse(err); response.Code != "" && (response.StatusCode >= 300 || !strings.Contains(response.Code, " ")) {
@@ -74,7 +74,7 @@ func mutationFailure(err error) *consoleapi.Error {
 	return outcomeUnknown()
 }
 
-func uploadMutationFailure(err error) *consoleapi.Error {
+func uploadMutationFailure(err error) *api.Error {
 	response := minio.ToErrorResponse(err)
 	if response.Code == "PreconditionFailed" || response.Code == "ConditionalRequestConflict" {
 		return objectExists()
@@ -103,7 +103,7 @@ func (c *Client) checkCreate(ctx context.Context, bucket, key string) error {
 		return normalizeError(err)
 	}
 	if !observation.supported.Load() {
-		return &consoleapi.Error{Status: http.StatusNotImplemented, Code: "conditional_writes_unsupported", Message: "This storage server cannot guarantee a new key without overwriting. Explicitly confirm overwrite to upload."}
+		return &api.Error{Status: http.StatusNotImplemented, Code: "conditional_writes_unsupported", Message: "This storage server cannot guarantee a new key without overwriting. Explicitly confirm overwrite to upload."}
 	}
 	return nil
 }
@@ -169,7 +169,7 @@ type pendingUploadPart struct {
 // Upload uses two bounded 16MiB buffers for multipart uploads. Only its calling
 // goroutine reads the borrowed body; the next read/hash overlaps one part PUT.
 // It never seeks, lists incomplete sessions, or resumes another request's upload.
-func (c *Client) Upload(ctx context.Context, bucket, key string, body io.Reader, size int64, opts consoleapi.UploadOptions, progress func(int64)) (result consoleapi.UploadResult, err error) {
+func (c *Client) Upload(ctx context.Context, bucket, key string, body io.Reader, size int64, opts api.UploadOptions, progress func(int64)) (result api.UploadResult, err error) {
 	if err := c.ready(ctx); err != nil {
 		return result, err
 	}
@@ -177,7 +177,7 @@ func (c *Client) Upload(ctx context.Context, bucket, key string, body io.Reader,
 		return result, invalidRequest()
 	}
 	if size > maxUploadSize {
-		return result, &consoleapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large", Message: "The upload exceeds the maximum supported size."}
+		return result, &api.Error{Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large", Message: "The upload exceeds the maximum supported size."}
 	}
 	if !opts.Overwrite {
 		if err := c.checkCreate(ctx, bucket, key); err != nil {
@@ -220,7 +220,7 @@ func (c *Client) Upload(ctx context.Context, bucket, key string, body io.Reader,
 		if progress != nil {
 			progress(size)
 		}
-		return consoleapi.UploadResult{ETag: info.ETag, Size: size}, nil
+		return api.UploadResult{ETag: info.ETag, Size: size}, nil
 	}
 	initCtx, cancelInit := context.WithTimeout(ctx, c.metadataTimeout)
 	uploadID, initErr := core.NewMultipartUpload(initCtx, bucket, key, initOpts)
@@ -266,7 +266,7 @@ func (c *Client) Upload(ctx context.Context, bucket, key string, body io.Reader,
 		defer cancel()
 		cleanupErr := core.AbortMultipartUpload(cleanupCtx, bucket, key, uploadID)
 		if cleanupErr != nil && minio.ToErrorResponse(cleanupErr).Code != "NoSuchUpload" {
-			err = &consoleapi.Error{Status: http.StatusBadGateway, Code: "cleanup_failed", Message: "The upload did not finish and temporary parts could not be confirmed removed. Check the final object and unfinished upload before retrying."}
+			err = &api.Error{Status: http.StatusBadGateway, Code: "cleanup_failed", Message: "The upload did not finish and temporary parts could not be confirmed removed. Check the final object and unfinished upload before retrying."}
 		}
 	}()
 	var readBytes int64
@@ -328,14 +328,14 @@ func (c *Client) Upload(ctx context.Context, bucket, key string, body io.Reader,
 	if info.Bucket != bucket || info.Key != key || info.ETag == "" {
 		return result, outcomeUnknown()
 	}
-	return consoleapi.UploadResult{ETag: info.ETag, Size: size}, nil
+	return api.UploadResult{ETag: info.ETag, Size: size}, nil
 }
 
-func uploadReadError(ctx context.Context) *consoleapi.Error {
+func uploadReadError(ctx context.Context) *api.Error {
 	if err := ctx.Err(); err != nil {
 		return normalizeError(err)
 	}
-	return &consoleapi.Error{Status: http.StatusBadRequest, Code: "upload_size_mismatch", Message: "The upload body does not match its declared size or could not be read."}
+	return &api.Error{Status: http.StatusBadRequest, Code: "upload_size_mismatch", Message: "The upload body does not match its declared size or could not be read."}
 }
 
 func (c *Client) DeleteObject(ctx context.Context, bucket, key string) error {
@@ -354,6 +354,6 @@ func (c *Client) DeleteObject(ctx context.Context, bucket, key string) error {
 	return nil
 }
 
-func (c *Client) ScanObjects(ctx context.Context, bucket, prefix, cursor string, limit int) (consoleapi.Page, error) {
+func (c *Client) ScanObjects(ctx context.Context, bucket, prefix, cursor string, limit int) (api.Page, error) {
 	return c.listObjects(ctx, bucket, prefix, cursor, limit, "")
 }

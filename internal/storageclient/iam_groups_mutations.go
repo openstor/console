@@ -9,17 +9,17 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 )
 
-var _ consoleapi.IAMRelationshipGroupsBackend = (*Client)(nil)
+var _ api.IAMRelationshipGroupsBackend = (*Client)(nil)
 
-func validConditionalGroupAction(args consoleapi.IAMActionRequest) bool {
+func validConditionalGroupAction(args api.IAMActionRequest) bool {
 	switch args.Action {
 	case "group.add-members", "group.remove-members", "group.enable", "group.disable", "group.delete":
-		return consoleapi.ValidIAMAction(args)
+		return api.ValidIAMAction(args)
 	}
 	return false
 }
@@ -43,8 +43,8 @@ func sameGroupImpact(a, b []string) bool {
 	return len(seen) == 0
 }
 
-func (c *Client) IAMMutateRelationshipGroup(ctx context.Context, args consoleapi.IAMActionRequest, relation consoleapi.IAMRelationships) (consoleapi.IAMGroupMutationResult, error) {
-	var result consoleapi.IAMGroupMutationResult
+func (c *Client) IAMMutateRelationshipGroup(ctx context.Context, args api.IAMActionRequest, relation api.IAMRelationships) (api.IAMGroupMutationResult, error) {
+	var result api.IAMGroupMutationResult
 	scheme := "http://"
 	if c.s3Options.Secure {
 		scheme = "https://"
@@ -135,7 +135,7 @@ func (c *Client) IAMMutateRelationshipGroup(ctx context.Context, args consoleapi
 	}
 	seen := map[string]bool{}
 	for _, member := range result.Group.Members {
-		if !consoleapi.ValidIAMAccessKey(member) || seen[member] {
+		if !api.ValidIAMAccessKey(member) || seen[member] {
 			return result, outcomeUnknown()
 		}
 		seen[member] = true

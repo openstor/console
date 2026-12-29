@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
@@ -22,7 +22,7 @@ func TestServiceAccountMutationEncryptedSingleDispatchAndExactParentScope(t *tes
 	for _, scenario := range []string{"confirmed", "rotate", "conflict", "unknown", "changed-parent", "expanded-impact", "missing-capability", "wrong-state", "policy-confirmed", "policy-wrong"} {
 		t.Run(scenario, func(t *testing.T) {
 			var writes atomic.Int32
-			relation := consoleapi.IAMRelationships{Kind: "service-account", Target: "service-key", NativeParent: "native-parent", State: "known", CoupledServiceAccounts: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"service-key"}}
+			relation := api.IAMRelationships{Kind: "service-account", Target: "service-key", NativeParent: "native-parent", State: "known", CoupledServiceAccounts: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"service-key"}}
 			action := "service-account.disable"
 			policy := ""
 			secret := ""
@@ -78,7 +78,7 @@ func TestServiceAccountMutationEncryptedSingleDispatchAndExactParentScope(t *tes
 				}
 				impact := relation
 				impact.Revision = strings.Repeat("b", 64)
-				account := consoleapi.IAMServiceAccount{AccessKey: "service-key", ParentUser: "native-parent", Status: "off", ImpliedPolicy: true}
+				account := api.IAMServiceAccount{AccessKey: "service-key", ParentUser: "native-parent", Status: "off", ImpliedPolicy: true}
 				if policy != "" {
 					account.ImpliedPolicy = false
 					account.Policy = policy
@@ -99,7 +99,7 @@ func TestServiceAccountMutationEncryptedSingleDispatchAndExactParentScope(t *tes
 				}
 				w.Header().Set("X-OpenStor-IAM-Relationships", "v1")
 				w.Header().Set("X-OpenStor-IAM-Impact-Revision", impact.Revision)
-				json.NewEncoder(w).Encode(consoleapi.IAMServiceAccountMutationResult{Outcome: "confirmed", ServiceAccount: account, Impact: impact})
+				json.NewEncoder(w).Encode(api.IAMServiceAccountMutationResult{Outcome: "confirmed", ServiceAccount: account, Impact: impact})
 			}))
 			defer server.Close()
 			client, err := New(Config{S3URL: server.URL, AdminURL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret, API: "S3v4", Path: "on"})
@@ -108,7 +108,7 @@ func TestServiceAccountMutationEncryptedSingleDispatchAndExactParentScope(t *tes
 			}
 			defer client.Close()
 			relation.StorageTarget = client.IAMStorageTarget()
-			result, err := client.IAMMutateRelationshipServiceAccount(context.Background(), consoleapi.IAMActionRequest{Action: action, AccessKey: "service-key", ConfirmTarget: "service-key", SecretKey: secret, Policy: policy}, relation)
+			result, err := client.IAMMutateRelationshipServiceAccount(context.Background(), api.IAMActionRequest{Action: action, AccessKey: "service-key", ConfirmTarget: "service-key", SecretKey: secret, Policy: policy}, relation)
 			if writes.Load() != 1 {
 				t.Fatal("service mutation retried", writes.Load())
 			}
@@ -122,7 +122,7 @@ func TestServiceAccountMutationEncryptedSingleDispatchAndExactParentScope(t *tes
 				}
 				return
 			}
-			var failure *consoleapi.Error
+			var failure *api.Error
 			if !errors.As(err, &failure) {
 				t.Fatal("missing typed result", err)
 			}
@@ -145,10 +145,10 @@ func TestServiceAccountMutationRefusesUnknownParentAndUnrelatedImpactWithoutDisp
 		t.Fatal(err)
 	}
 	defer client.Close()
-	base := consoleapi.IAMRelationships{Kind: "service-account", Target: "service-key", NativeParent: "native-parent", State: "known", CoupledServiceAccounts: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"service-key"}, StorageTarget: client.IAMStorageTarget()}
+	base := api.IAMRelationships{Kind: "service-account", Target: "service-key", NativeParent: "native-parent", State: "known", CoupledServiceAccounts: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"service-key"}, StorageTarget: client.IAMStorageTarget()}
 	for _, scenario := range []string{"create", "no-parent", "self-parent", "expanded-scope", "expired", "no-capability", "invalid-policy", "wrong-target"} {
 		relation := base
-		args := consoleapi.IAMActionRequest{Action: "service-account.disable", AccessKey: "service-key", ConfirmTarget: "service-key"}
+		args := api.IAMActionRequest{Action: "service-account.disable", AccessKey: "service-key", ConfirmTarget: "service-key"}
 		switch scenario {
 		case "create":
 			args.Action = "service-account.create"

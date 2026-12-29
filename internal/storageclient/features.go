@@ -18,32 +18,32 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/s3utils"
 )
 
 var (
-	_ consoleapi.BucketBackend    = (*Client)(nil)
-	_ consoleapi.VersionBackend   = (*Client)(nil)
-	_ consoleapi.ReferenceBackend = (*Client)(nil)
-	_ consoleapi.ShareBackend     = (*Client)(nil)
+	_ api.BucketBackend    = (*Client)(nil)
+	_ api.VersionBackend   = (*Client)(nil)
+	_ api.ReferenceBackend = (*Client)(nil)
+	_ api.ShareBackend     = (*Client)(nil)
 )
 
 func validVersionID(version string) bool {
 	return len(version) <= 1024 && utf8.ValidString(version) && !strings.ContainsAny(version, "\x00\r\n")
 }
 
-func validReference(ref consoleapi.ObjectRef) bool {
+func validReference(ref api.ObjectRef) bool {
 	return validMutationTarget(ref.Bucket, ref.Key) && validVersionID(ref.VersionID)
 }
 
-func referenceChanged() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusConflict, Code: "object_changed", Message: "The selected object or version has changed. Refresh the list and try again."}
+func referenceChanged() *api.Error {
+	return &api.Error{Status: http.StatusConflict, Code: "object_changed", Message: "The selected object or version has changed. Refresh the list and try again."}
 }
 
-func versionAuthorizationUnsupported() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusNotImplemented, Code: "versions_unsupported", Message: "This server does not advertise protected version authorization. Upgrade the server before reading or sharing historical versions."}
+func versionAuthorizationUnsupported() *api.Error {
+	return &api.Error{Status: http.StatusNotImplemented, Code: "versions_unsupported", Message: "This server does not advertise protected version authorization. Upgrade the server before reading or sharing historical versions."}
 }
 
 // Core listing returns the wire ETag, while StatObject returns its bare value.
@@ -57,7 +57,7 @@ func canonicalETag(etag string) string {
 }
 
 func validETag(etag string) bool {
-	_, ok := consoleapi.FormatEntityTag(etag)
+	_, ok := api.FormatEntityTag(etag)
 	return ok
 }
 
@@ -67,85 +67,85 @@ func versionMatches(requested, actual string) bool {
 	return requested == "" || requested == actual || (requested == "null" && actual == "")
 }
 
-func (c *Client) StatReference(ctx context.Context, ref consoleapi.ObjectRef) (consoleapi.ObjectInfo, error) {
+func (c *Client) StatReference(ctx context.Context, ref api.ObjectRef) (api.ObjectInfo, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.ObjectInfo{}, err
+		return api.ObjectInfo{}, err
 	}
 	if !validReference(ref) {
-		return consoleapi.ObjectInfo{}, invalidRequest()
+		return api.ObjectInfo{}, invalidRequest()
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
 	defer cancel()
 	info, err := c.s3.StatObject(requestCtx, ref.Bucket, ref.Key, minio.StatObjectOptions{VersionID: ref.VersionID})
 	if err != nil {
-		return consoleapi.ObjectInfo{}, featureReadError(err)
+		return api.ObjectInfo{}, featureReadError(err)
 	}
 	if ref.VersionID != "" && info.Headers.Get("X-OpenStor-Version-Authorization") != "v1" {
-		return consoleapi.ObjectInfo{}, versionAuthorizationUnsupported()
+		return api.ObjectInfo{}, versionAuthorizationUnsupported()
 	}
 	if !versionMatches(ref.VersionID, info.VersionID) || !validETag(info.ETag) || info.Size < 0 {
-		return consoleapi.ObjectInfo{}, referenceChanged()
+		return api.ObjectInfo{}, referenceChanged()
 	}
-	return consoleapi.ObjectInfo{Size: info.Size, ETag: info.ETag, VersionID: info.VersionID, ContentType: info.ContentType, Modified: info.LastModified}, nil
+	return api.ObjectInfo{Size: info.Size, ETag: info.ETag, VersionID: info.VersionID, ContentType: info.ContentType, Modified: info.LastModified}, nil
 }
 
-func (c *Client) OpenReference(ctx context.Context, ref consoleapi.ObjectRef, expectedETag string) (consoleapi.Object, error) {
+func (c *Client) OpenReference(ctx context.Context, ref api.ObjectRef, expectedETag string) (api.Object, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Object{}, err
+		return api.Object{}, err
 	}
 	if !validReference(ref) || (expectedETag != "" && !validETag(expectedETag)) {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	if expectedETag == "" {
 		info, err := c.StatReference(ctx, ref)
 		if err != nil {
-			return consoleapi.Object{}, err
+			return api.Object{}, err
 		}
 		expectedETag = info.ETag
 	}
 	opts := minio.GetObjectOptions{VersionID: ref.VersionID}
 	if err := opts.SetMatchETag(expectedETag); err != nil {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	body, info, headers, err := (minio.Core{Client: c.s3}).GetObject(ctx, ref.Bucket, ref.Key, opts)
 	if err != nil {
 		if body != nil {
 			_ = body.Close()
 		}
-		return consoleapi.Object{}, featureReadError(err)
+		return api.Object{}, featureReadError(err)
 	}
 	if ref.VersionID != "" && headers.Get("X-OpenStor-Version-Authorization") != "v1" {
 		if body != nil {
 			_ = body.Close()
 		}
-		return consoleapi.Object{}, versionAuthorizationUnsupported()
+		return api.Object{}, versionAuthorizationUnsupported()
 	}
 	if body == nil || info.ETag != expectedETag || !versionMatches(ref.VersionID, info.VersionID) || headers.Get("X-Amz-Delete-Marker") == "true" {
 		if body != nil {
 			_ = body.Close()
 		}
-		return consoleapi.Object{}, referenceChanged()
+		return api.Object{}, referenceChanged()
 	}
-	return consoleapi.Object{Body: body, Size: info.Size, ContentType: info.ContentType, Modified: info.LastModified, ETag: info.ETag}, nil
+	return api.Object{Body: body, Size: info.Size, ContentType: info.ContentType, Modified: info.LastModified, ETag: info.ETag}, nil
 }
 
-func featureReadError(err error) *consoleapi.Error {
+func featureReadError(err error) *api.Error {
 	switch minio.ToErrorResponse(err).Code {
 	case "PreconditionFailed", "ConditionalRequestConflict":
 		return referenceChanged()
 	case "NoSuchVersion", "MethodNotAllowed":
-		return &consoleapi.Error{Status: http.StatusNotFound, Code: "version_unavailable", Message: "The selected version is missing or is a deletion marker."}
+		return &api.Error{Status: http.StatusNotFound, Code: "version_unavailable", Message: "The selected version is missing or is a deletion marker."}
 	default:
 		return normalizeError(err)
 	}
 }
 
-func featureMutationError(err error) *consoleapi.Error {
+func featureMutationError(err error) *api.Error {
 	switch minio.ToErrorResponse(err).Code {
 	case "BucketAlreadyExists", "BucketAlreadyOwnedByYou":
-		return &consoleapi.Error{Status: http.StatusConflict, Code: "bucket_exists", Message: "A bucket already exists with this name."}
+		return &api.Error{Status: http.StatusConflict, Code: "bucket_exists", Message: "A bucket already exists with this name."}
 	case "BucketNotEmpty":
-		return &consoleapi.Error{Status: http.StatusConflict, Code: "bucket_not_empty", Message: "The bucket is not empty. Objects, historical versions and deletion markers must be removed separately."}
+		return &api.Error{Status: http.StatusConflict, Code: "bucket_not_empty", Message: "The bucket is not empty. Objects, historical versions and deletion markers must be removed separately."}
 	default:
 		return mutationFailure(err)
 	}
@@ -230,7 +230,7 @@ type versionXML struct {
 	IsTruncated         bool
 	NextKeyMarker       string
 	NextVersionIDMarker string
-	Entries             []consoleapi.VersionEntry
+	Entries             []api.VersionEntry
 }
 
 func (page *versionXML) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) error {
@@ -270,7 +270,7 @@ func (page *versionXML) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) e
 				if err := dec.DecodeElement(&entry, &element); err != nil {
 					return err
 				}
-				page.Entries = append(page.Entries, consoleapi.VersionEntry{Key: entry.Key, VersionID: entry.VersionID, Latest: entry.IsLatest, DeleteMarker: element.Name.Local == "DeleteMarker", Size: entry.Size, ETag: strings.Trim(entry.ETag, "\""), Modified: entry.LastModified})
+				page.Entries = append(page.Entries, api.VersionEntry{Key: entry.Key, VersionID: entry.VersionID, Latest: entry.IsLatest, DeleteMarker: element.Name.Local == "DeleteMarker", Size: entry.Size, ETag: strings.Trim(entry.ETag, "\""), Modified: entry.LastModified})
 				continue
 			default:
 				if err := dec.Skip(); err != nil {
@@ -285,12 +285,12 @@ func (page *versionXML) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) e
 	}
 }
 
-func (c *Client) ListVersions(ctx context.Context, bucket, key, cursor string, limit int) (consoleapi.VersionPage, error) {
-	result := consoleapi.VersionPage{Entries: []consoleapi.VersionEntry{}}
+func (c *Client) ListVersions(ctx context.Context, bucket, key, cursor string, limit int) (api.VersionPage, error) {
+	result := api.VersionPage{Entries: []api.VersionEntry{}}
 	if err := c.ready(ctx); err != nil {
 		return result, err
 	}
-	if !validReference(consoleapi.ObjectRef{Bucket: bucket, Key: key}) || limit < 1 || limit > 1000 || len(cursor) > 16*1024 {
+	if !validReference(api.ObjectRef{Bucket: bucket, Key: key}) || limit < 1 || limit > 1000 || len(cursor) > 16*1024 {
 		return result, invalidRequest()
 	}
 	marker := versionCursor{}
@@ -369,7 +369,7 @@ func (c *Client) ListVersions(ctx context.Context, bucket, key, cursor string, l
 		data, _ := json.Marshal(versionCursor{Bucket: bucket, Key: key, Marker: page.NextKeyMarker, Version: page.NextVersionIDMarker})
 		result.NextCursor = base64.RawURLEncoding.EncodeToString(data)
 		if len(result.NextCursor) > 16*1024 {
-			return consoleapi.VersionPage{}, normalizeError(errors.New("oversized version continuation"))
+			return api.VersionPage{}, normalizeError(errors.New("oversized version continuation"))
 		}
 	}
 	return result, nil
@@ -379,29 +379,29 @@ func validDownloadName(name string) bool {
 	return len(name) <= 255 && utf8.ValidString(name) && !strings.ContainsAny(name, "\x00\r\n/\\") && name != "." && name != ".."
 }
 
-func (c *Client) Presign(ctx context.Context, args consoleapi.ShareRequest) (consoleapi.Share, error) {
+func (c *Client) Presign(ctx context.Context, args api.ShareRequest) (api.Share, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Share{}, err
+		return api.Share{}, err
 	}
 	if !validReference(args.ObjectRef) || args.ExpiresSeconds < 1 || args.ExpiresSeconds > 7*24*60*60 || !validDownloadName(args.DownloadName) {
-		return consoleapi.Share{}, invalidRequest()
+		return api.Share{}, invalidRequest()
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
 	defer cancel()
 	// Verify the exact object exists and the selected account can read it before
 	// minting a capability. The recipient still needs access to ShareURL.
 	if _, err := c.StatReference(requestCtx, args.ObjectRef); err != nil {
-		return consoleapi.Share{}, err
+		return api.Share{}, err
 	}
 	region, err := c.s3.GetBucketLocation(requestCtx, args.Bucket)
 	if err != nil {
-		return consoleapi.Share{}, normalizeError(err)
+		return api.Share{}, normalizeError(err)
 	}
 	opts := c.s3Options
 	opts.Region, opts.Secure = region, c.shareSecure
 	signer, err := minio.New(c.shareEndpoint, &opts)
 	if err != nil {
-		return consoleapi.Share{}, configError()
+		return api.Share{}, configError()
 	}
 	query := url.Values{}
 	if args.VersionID != "" {
@@ -413,7 +413,7 @@ func (c *Client) Presign(ctx context.Context, args consoleapi.ShareRequest) (con
 	query.Set("response-content-type", "application/octet-stream")
 	u, err := signer.PresignedGetObject(requestCtx, args.Bucket, args.Key, time.Duration(args.ExpiresSeconds)*time.Second, query)
 	if err != nil {
-		return consoleapi.Share{}, normalizeError(err)
+		return api.Share{}, normalizeError(err)
 	}
 	expires := time.Now().UTC().Add(time.Duration(args.ExpiresSeconds) * time.Second)
 	if signedAt, err := time.Parse("20060102T150405Z", u.Query().Get("X-Amz-Date")); err == nil {
@@ -421,7 +421,7 @@ func (c *Client) Presign(ctx context.Context, args consoleapi.ShareRequest) (con
 	} else if unix, err := strconv.ParseInt(u.Query().Get("Expires"), 10, 64); err == nil {
 		expires = time.Unix(unix, 0).UTC()
 	}
-	return consoleapi.Share{URL: u.String(), ExpiresAt: expires}, nil
+	return api.Share{URL: u.String(), ExpiresAt: expires}, nil
 }
 
 // VersionSupported performs a read-only, zero-entry version listing. Neither an

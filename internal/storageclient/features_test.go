@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestFeatureBucketsUseSingleS3WriteAndPreserveNonemptyBucket(t *testing.T) {
@@ -164,7 +164,7 @@ func TestFeatureReferenceCarriesVersionAndConditionalReadWithoutFallback(t *test
 	}))
 	defer upstream.Close()
 	c := testClient(t, Config{S3URL: upstream.URL})
-	ref := consoleapi.ObjectRef{Bucket: "bucket", Key: "key", VersionID: "old+version"}
+	ref := api.ObjectRef{Bucket: "bucket", Key: "key", VersionID: "old+version"}
 	info, err := c.StatReference(context.Background(), ref)
 	if err != nil || info.VersionID != ref.VersionID || info.Size != 3 {
 		t.Fatalf("stat failed: %#v %v", info, err)
@@ -209,7 +209,7 @@ func TestFeatureReferenceRejectsMissingOrChangedVersion(t *testing.T) {
 			}))
 			defer upstream.Close()
 			c := testClient(t, Config{S3URL: upstream.URL})
-			_, err := c.OpenReference(context.Background(), consoleapi.ObjectRef{Bucket: "bucket", Key: "key", VersionID: "old"}, "etag")
+			_, err := c.OpenReference(context.Background(), api.ObjectRef{Bucket: "bucket", Key: "key", VersionID: "old"}, "etag")
 			status, code := 409, "object_changed"
 			if scenario == "missing" {
 				status, code = 404, "version_unavailable"
@@ -240,7 +240,7 @@ func TestFeaturePresignSignsPublicHostAndVersionWithoutPublicNetworkRequest(t *t
 	}))
 	defer upstream.Close()
 	c := testClient(t, Config{S3URL: upstream.URL, ShareURL: "https://public-storage.invalid:9443"})
-	args := consoleapi.ShareRequest{ObjectRef: consoleapi.ObjectRef{Bucket: "bucket", Key: "a+ 中文.txt", VersionID: "null"}, ExpiresSeconds: 3600, DownloadName: "中文下载.txt"}
+	args := api.ShareRequest{ObjectRef: api.ObjectRef{Bucket: "bucket", Key: "a+ 中文.txt", VersionID: "null"}, ExpiresSeconds: 3600, DownloadName: "中文下载.txt"}
 	share, err := c.Presign(context.Background(), args)
 	if err != nil {
 		t.Fatal(err)
@@ -291,7 +291,7 @@ func TestFeatureLegacyServerCannotExposeVersionBytesOrShares(t *testing.T) {
 	}))
 	defer upstream.Close()
 	c := testClient(t, Config{S3URL: upstream.URL})
-	ref := consoleapi.ObjectRef{Bucket: "bucket", Key: "key", VersionID: "old"}
+	ref := api.ObjectRef{Bucket: "bucket", Key: "key", VersionID: "old"}
 	_, err := c.StatReference(context.Background(), ref)
 	assertAPIError(t, err, 501, "versions_unsupported")
 	object, err := c.OpenReference(context.Background(), ref, "etag")
@@ -299,13 +299,13 @@ func TestFeatureLegacyServerCannotExposeVersionBytesOrShares(t *testing.T) {
 	if object.Body != nil {
 		t.Fatal("legacy server leaked an historical stream")
 	}
-	_, err = c.Presign(context.Background(), consoleapi.ShareRequest{ObjectRef: ref, ExpiresSeconds: 60})
+	_, err = c.Presign(context.Background(), api.ShareRequest{ObjectRef: ref, ExpiresSeconds: 60})
 	assertAPIError(t, err, 501, "versions_unsupported")
 	_, err = c.ListVersions(context.Background(), "bucket", "key", "", 10)
 	assertAPIError(t, err, 501, "versions_unsupported")
 	// Current-object readers retain current-object permissions and can still
 	// use an ETag-protected stream on an unpatched server.
-	object, err = c.OpenReference(context.Background(), consoleapi.ObjectRef{Bucket: "bucket", Key: "key"}, "etag")
+	object, err = c.OpenReference(context.Background(), api.ObjectRef{Bucket: "bucket", Key: "key"}, "etag")
 	if err != nil {
 		t.Fatal(err)
 	}

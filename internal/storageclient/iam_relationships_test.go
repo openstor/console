@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestIAMRelationshipsKnownEmptyAndMalformed(t *testing.T) {
@@ -17,7 +17,7 @@ func TestIAMRelationshipsKnownEmptyAndMalformed(t *testing.T) {
 	header := http.Header{}
 	header.Set("X-OpenStor-IAM-Relationships", "v1")
 	header.Set("X-OpenStor-IAM-Impact-Revision", revision)
-	result := consoleapi.IAMRelationships{Kind: "group", Target: "empty-group", State: "known", Revision: revision, ExpiresAt: now.Add(30 * time.Second), AffectedAccessKeys: []string{}}
+	result := api.IAMRelationships{Kind: "group", Target: "empty-group", State: "known", Revision: revision, ExpiresAt: now.Add(30 * time.Second), AffectedAccessKeys: []string{}}
 	encode := func(value any) []byte {
 		data, err := json.Marshal(value)
 		if err != nil {
@@ -29,8 +29,8 @@ func TestIAMRelationshipsKnownEmptyAndMalformed(t *testing.T) {
 	if err != nil || parsed.AffectedAccessKeys == nil || len(parsed.AffectedAccessKeys) != 0 {
 		t.Fatal("known empty lost")
 	}
-	for _, mutation := range []func(*consoleapi.IAMRelationships){
-		func(r *consoleapi.IAMRelationships) { r.State = "unknown" }, func(r *consoleapi.IAMRelationships) { r.Revision = "" }, func(r *consoleapi.IAMRelationships) { r.Target = "other" }, func(r *consoleapi.IAMRelationships) { r.AffectedAccessKeys = nil }, func(r *consoleapi.IAMRelationships) { r.ExpiresAt = now }, func(r *consoleapi.IAMRelationships) { r.ExpiresAt = now.Add(2 * time.Minute) }, func(r *consoleapi.IAMRelationships) { r.AffectedAccessKeys = []string{"same-key", "same-key"} }, func(r *consoleapi.IAMRelationships) { r.AffectedAccessKeys = []string{"bad/key"} },
+	for _, mutation := range []func(*api.IAMRelationships){
+		func(r *api.IAMRelationships) { r.State = "unknown" }, func(r *api.IAMRelationships) { r.Revision = "" }, func(r *api.IAMRelationships) { r.Target = "other" }, func(r *api.IAMRelationships) { r.AffectedAccessKeys = nil }, func(r *api.IAMRelationships) { r.ExpiresAt = now }, func(r *api.IAMRelationships) { r.ExpiresAt = now.Add(2 * time.Minute) }, func(r *api.IAMRelationships) { r.AffectedAccessKeys = []string{"same-key", "same-key"} }, func(r *api.IAMRelationships) { r.AffectedAccessKeys = []string{"bad/key"} },
 	} {
 		value := result
 		mutation(&value)

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
@@ -22,8 +22,8 @@ func TestIAMRelationshipUserSecretEncryptionSingleDispatchAndUnknown(t *testing.
 		t.Run(scenario, func(t *testing.T) {
 			var writes atomic.Int32
 			revision := strings.Repeat("a", 64)
-			relation := consoleapi.IAMRelationships{Kind: "user", Target: "native-target", State: "known", CoupledUserSecret: scenario != "missing-capability", Revision: revision, ExpiresAt: time.Now().UTC().Add(30 * time.Second), AffectedAccessKeys: []string{"native-target", "native-child"}}
-			binding := consoleapi.IAMBindings{Kind: "user", Target: "native-target", Conditional: true, Revision: revision, Policies: []string{}}
+			relation := api.IAMRelationships{Kind: "user", Target: "native-target", State: "known", CoupledUserSecret: scenario != "missing-capability", Revision: revision, ExpiresAt: time.Now().UTC().Add(30 * time.Second), AffectedAccessKeys: []string{"native-target", "native-child"}}
+			binding := api.IAMBindings{Kind: "user", Target: "native-target", Conditional: true, Revision: revision, Policies: []string{}}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodGet {
 					w.Header().Set("X-OpenStor-IAM-Relationships", "v1")
@@ -78,7 +78,7 @@ func TestIAMRelationshipUserSecretEncryptionSingleDispatchAndUnknown(t *testing.
 				w.Header().Set("X-OpenStor-IAM-Impact-Revision", impact.Revision)
 				w.Header().Set(iamBindingsCapability, "v1")
 				w.Header().Set(iamBindingsRevision, post.Revision)
-				json.NewEncoder(w).Encode(consoleapi.IAMRelationshipMutationResult{Outcome: "confirmed", Bindings: post, Impact: impact})
+				json.NewEncoder(w).Encode(api.IAMRelationshipMutationResult{Outcome: "confirmed", Bindings: post, Impact: impact})
 			}))
 			defer server.Close()
 			client := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
@@ -104,7 +104,7 @@ func TestIAMRelationshipUserSecretEncryptionSingleDispatchAndUnknown(t *testing.
 				}
 				return
 			}
-			var failure *consoleapi.Error
+			var failure *api.Error
 			if !errors.As(err, &failure) {
 				t.Fatalf("expected structured failure: %v", err)
 			}

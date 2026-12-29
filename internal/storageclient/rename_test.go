@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestRenameRequiresSeparatePerRequestCapabilities(t *testing.T) {
@@ -281,7 +281,7 @@ func TestRenameRejectsDeleteMarkerSourceWithTypedError(t *testing.T) {
 	defer server.Close()
 	client := testClient(t, Config{S3URL: server.URL})
 	err := client.RenameObject(context.Background(), "bucket", "old", "new", "old-etag")
-	var apiErr *consoleapi.Error
+	var apiErr *api.Error
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "rename_conflict" || strings.Contains(apiErr.Message, "secret-marker") {
 		t.Fatalf("rename delete marker error = %v", err)
 	}

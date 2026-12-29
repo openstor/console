@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/dashboard/internal/console"
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/dashboard/internal/oidc"
+	"github.com/openstor/dashboard/internal/server"
 	"github.com/openstor/dashboard/internal/storageclient"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"golang.org/x/net/idna"
@@ -166,7 +166,7 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 	if err != nil {
 		return errors.New("cannot load browser TLS certificate and key")
 	}
-	connect := func(ctx context.Context, c oidc.Credentials) (consoleapi.Backend, func(), error) {
+	connect := func(ctx context.Context, c oidc.Credentials) (api.Backend, func(), error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
@@ -178,7 +178,7 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 		}
 		return backend, backend.Close, nil
 	}
-	handler, err := console.New(console.Config{OIDC: &console.OIDCConfig{Client: client, StorageTarget: cfg.S3URL + "\x00" + cfg.AdminURL, Connect: connect}, Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
+	handler, err := server.New(server.Config{OIDC: &server.OIDCConfig{Client: client, StorageTarget: cfg.S3URL + "\x00" + cfg.AdminURL, Connect: connect}, Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
 	if err != nil {
 		return errors.New("cannot initialize OIDC console")
 	}

@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
@@ -43,7 +43,7 @@ type Client struct {
 	closed              atomic.Bool
 }
 
-var _ consoleapi.Backend = (*Client)(nil)
+var _ api.Backend = (*Client)(nil)
 
 func New(cfg Config) (*Client, error) {
 	s3URL, err := admin.ValidateAdminEndpoint(cfg.S3URL)
@@ -122,7 +122,7 @@ func (c *Client) Close() {
 
 func (c *Client) ready(ctx context.Context) error {
 	if c.closed.Load() {
-		return &consoleapi.Error{Status: http.StatusServiceUnavailable, Code: "ClientClosed", Message: "The storage connection is closed."}
+		return &api.Error{Status: http.StatusServiceUnavailable, Code: "ClientClosed", Message: "The storage connection is closed."}
 	}
 	if ctx.Err() != nil {
 		return normalizeError(ctx.Err())
@@ -130,7 +130,7 @@ func (c *Client) ready(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) ListBuckets(ctx context.Context) ([]consoleapi.Bucket, error) {
+func (c *Client) ListBuckets(ctx context.Context) ([]api.Bucket, error) {
 	if err := c.ready(ctx); err != nil {
 		return nil, err
 	}
@@ -140,9 +140,9 @@ func (c *Client) ListBuckets(ctx context.Context) ([]consoleapi.Bucket, error) {
 	if err != nil {
 		return nil, normalizeError(err)
 	}
-	result := make([]consoleapi.Bucket, 0, len(buckets))
+	result := make([]api.Bucket, 0, len(buckets))
 	for _, bucket := range buckets {
-		result = append(result, consoleapi.Bucket{Name: bucket.Name, Created: bucket.CreationDate})
+		result = append(result, api.Bucket{Name: bucket.Name, Created: bucket.CreationDate})
 	}
 	return result, nil
 }
@@ -162,16 +162,16 @@ func (t requestContextTransport) RoundTrip(req *http.Request) (*http.Response, e
 	return t.base.RoundTrip(req.Clone(t.ctx))
 }
 
-func (c *Client) ListObjects(ctx context.Context, bucket, prefix, cursor string, limit int) (consoleapi.Page, error) {
+func (c *Client) ListObjects(ctx context.Context, bucket, prefix, cursor string, limit int) (api.Page, error) {
 	return c.listObjects(ctx, bucket, prefix, cursor, limit, "/")
 }
 
-func (c *Client) listObjects(ctx context.Context, bucket, prefix, cursor string, limit int, delimiter string) (consoleapi.Page, error) {
+func (c *Client) listObjects(ctx context.Context, bucket, prefix, cursor string, limit int, delimiter string) (api.Page, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Page{}, err
+		return api.Page{}, err
 	}
 	if limit < 1 || limit > 1000 || s3utils.CheckValidBucketName(bucket) != nil || s3utils.CheckValidObjectNamePrefix(prefix) != nil {
-		return consoleapi.Page{}, invalidRequest()
+		return api.Page{}, invalidRequest()
 	}
 	// Bound the complete XML read, not only the wait for response headers.
 	requestCtx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
@@ -180,19 +180,19 @@ func (c *Client) listObjects(ctx context.Context, bucket, prefix, cursor string,
 	opts.Transport = requestContextTransport{ctx: requestCtx, base: c.s3Transport}
 	core, err := minio.NewCore(c.s3Endpoint, &opts)
 	if err != nil {
-		return consoleapi.Page{}, configError()
+		return api.Page{}, configError()
 	}
 	core.SetAppInfo(c.appName, c.appVersion)
 	page, err := core.ListObjectsV2(bucket, prefix, "", cursor, delimiter, limit)
 	if err != nil {
-		return consoleapi.Page{}, normalizeError(err)
+		return api.Page{}, normalizeError(err)
 	}
-	result := consoleapi.Page{Entries: make([]consoleapi.Entry, 0, len(page.CommonPrefixes)+len(page.Contents))}
+	result := api.Page{Entries: make([]api.Entry, 0, len(page.CommonPrefixes)+len(page.Contents))}
 	for _, prefix := range page.CommonPrefixes {
-		result.Entries = append(result.Entries, consoleapi.Entry{Key: prefix.Prefix, IsPrefix: true})
+		result.Entries = append(result.Entries, api.Entry{Key: prefix.Prefix, IsPrefix: true})
 	}
 	for _, object := range page.Contents {
-		result.Entries = append(result.Entries, consoleapi.Entry{
+		result.Entries = append(result.Entries, api.Entry{
 			Key: object.Key, Size: object.Size, Modified: object.LastModified, ETag: canonicalETag(object.ETag),
 		})
 	}
@@ -202,12 +202,12 @@ func (c *Client) listObjects(ctx context.Context, bucket, prefix, cursor string,
 	return result, nil
 }
 
-func (c *Client) OpenObject(ctx context.Context, bucket, key string) (consoleapi.Object, error) {
+func (c *Client) OpenObject(ctx context.Context, bucket, key string) (api.Object, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Object{}, err
+		return api.Object{}, err
 	}
 	if s3utils.CheckValidBucketName(bucket) != nil || s3utils.CheckValidObjectName(key) != nil {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	// GET from the high-level SDK is lazy. HEAD establishes existence first,
 	// then Core.GET opens the response before exposing a download to the browser.
@@ -215,21 +215,21 @@ func (c *Client) OpenObject(ctx context.Context, bucket, key string) (consoleapi
 	_, err := c.s3.StatObject(headCtx, bucket, key, minio.StatObjectOptions{})
 	cancelHead()
 	if err != nil {
-		return consoleapi.Object{}, normalizeError(err)
+		return api.Object{}, normalizeError(err)
 	}
 	body, info, _, err := (minio.Core{Client: c.s3}).GetObject(ctx, bucket, key, minio.GetObjectOptions{})
 	if err != nil {
 		if body != nil {
 			_ = body.Close()
 		}
-		return consoleapi.Object{}, normalizeError(err)
+		return api.Object{}, normalizeError(err)
 	}
-	return consoleapi.Object{Body: body, Size: info.Size, ContentType: info.ContentType, Modified: info.LastModified, ETag: info.ETag}, nil
+	return api.Object{Body: body, Size: info.Size, ContentType: info.ContentType, Modified: info.LastModified, ETag: info.ETag}, nil
 }
 
-func (c *Client) AccountInfo(ctx context.Context) (consoleapi.Account, error) {
+func (c *Client) AccountInfo(ctx context.Context) (api.Account, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Account{}, err
+		return api.Account{}, err
 	}
 	// The pinned admin SDK retries network failures. Bound those retries even
 	// when a caller supplies a context without a deadline.
@@ -237,12 +237,12 @@ func (c *Client) AccountInfo(ctx context.Context) (consoleapi.Account, error) {
 	defer cancel()
 	info, err := c.admin.AccountInfo(requestCtx)
 	if err != nil {
-		return consoleapi.Account{}, normalizeError(err)
+		return api.Account{}, normalizeError(err)
 	}
-	result := consoleapi.Account{Buckets: make([]consoleapi.AccountBucket, 0, len(info.Buckets))}
+	result := api.Account{Buckets: make([]api.AccountBucket, 0, len(info.Buckets))}
 	for _, bucket := range info.Buckets {
 		if bucket.Access.Read || bucket.Access.Write {
-			result.Buckets = append(result.Buckets, consoleapi.AccountBucket{
+			result.Buckets = append(result.Buckets, api.AccountBucket{
 				Name: bucket.Name, Size: bucket.Size, Read: bucket.Access.Read, Write: bucket.Access.Write,
 			})
 		}
@@ -250,21 +250,21 @@ func (c *Client) AccountInfo(ctx context.Context) (consoleapi.Account, error) {
 	return result, nil
 }
 
-func configError() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusBadRequest, Code: "InvalidConfiguration", Message: "The storage connection configuration is invalid."}
+func configError() *api.Error {
+	return &api.Error{Status: http.StatusBadRequest, Code: "InvalidConfiguration", Message: "The storage connection configuration is invalid."}
 }
 
-func invalidRequest() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusBadRequest, Code: "InvalidRequest", Message: "The storage request is invalid."}
+func invalidRequest() *api.Error {
+	return &api.Error{Status: http.StatusBadRequest, Code: "InvalidRequest", Message: "The storage request is invalid."}
 }
 
-func normalizeError(err error) *consoleapi.Error {
+func normalizeError(err error) *api.Error {
 	if errors.Is(err, context.Canceled) {
-		return &consoleapi.Error{Status: 499, Code: "Canceled", Message: "The storage request was canceled."}
+		return &api.Error{Status: 499, Code: "Canceled", Message: "The storage request was canceled."}
 	}
 	var networkError net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
-		return &consoleapi.Error{Status: http.StatusGatewayTimeout, Code: "Timeout", Message: "The storage request timed out."}
+		return &api.Error{Status: http.StatusGatewayTimeout, Code: "Timeout", Message: "The storage request timed out."}
 	}
 	// Neither upstream messages nor arbitrary upstream error codes are exposed.
 	code := minio.ToErrorResponse(err).Code
@@ -273,39 +273,39 @@ func normalizeError(err error) *consoleapi.Error {
 	}
 	switch code {
 	case "PreconditionFailed", "ConditionalRequestConflict":
-		return &consoleapi.Error{Status: http.StatusPreconditionFailed, Code: "precondition_failed", Message: "The storage condition was not met. Refresh the object and try again."}
+		return &api.Error{Status: http.StatusPreconditionFailed, Code: "precondition_failed", Message: "The storage condition was not met. Refresh the object and try again."}
 	case "NoSuchBucket", "NoSuchKey", "NoSuchObject", "NotFound":
-		return &consoleapi.Error{Status: http.StatusNotFound, Code: "NotFound", Message: "The requested bucket or object was not found."}
+		return &api.Error{Status: http.StatusNotFound, Code: "NotFound", Message: "The requested bucket or object was not found."}
 	case "AccessDenied", "AllAccessDisabled", "InvalidAccessKeyId", "SignatureDoesNotMatch", "InvalidToken", "ExpiredToken", "TokenRefreshRequired":
-		return &consoleapi.Error{Status: http.StatusForbidden, Code: "AccessDenied", Message: "The configured account cannot perform this operation."}
+		return &api.Error{Status: http.StatusForbidden, Code: "AccessDenied", Message: "The configured account cannot perform this operation."}
 	case "InvalidRequest":
 		message := strings.ToLower(minio.ToErrorResponse(err).Message)
 		if strings.Contains(message, "worm protected") {
-			return &consoleapi.Error{Status: http.StatusConflict, Code: "object_locked", Message: "This object is protected by Object Lock retention or legal hold and cannot be changed or deleted here."}
+			return &api.Error{Status: http.StatusConflict, Code: "object_locked", Message: "This object is protected by Object Lock retention or legal hold and cannot be changed or deleted here."}
 		}
 		if strings.Contains(message, "objectlockconfiguration") {
-			return &consoleapi.Error{Status: http.StatusBadRequest, Code: "object_lock_unavailable", Message: "Object Lock is not enabled for this bucket."}
+			return &api.Error{Status: http.StatusBadRequest, Code: "object_lock_unavailable", Message: "Object Lock is not enabled for this bucket."}
 		}
 		return invalidRequest()
 	case "InvalidBucketName", "InvalidObjectName", "InvalidArgument", "InvalidContinuationToken":
 		return invalidRequest()
 	case "BadDigest", "XAmzContentSHA256Mismatch":
-		return &consoleapi.Error{Status: http.StatusBadRequest, Code: "checksum_mismatch", Message: "The upload did not match its checksum and was not saved. Check the file and retry the upload."}
+		return &api.Error{Status: http.StatusBadRequest, Code: "checksum_mismatch", Message: "The upload did not match its checksum and was not saved. Check the file and retry the upload."}
 	case "InvalidDigest", "MissingContentMD5":
-		return &consoleapi.Error{Status: http.StatusBadRequest, Code: "checksum_invalid", Message: "The upload checksum was missing or malformed. Retry the upload with a supported checksum."}
+		return &api.Error{Status: http.StatusBadRequest, Code: "checksum_invalid", Message: "The upload checksum was missing or malformed. Retry the upload with a supported checksum."}
 	case "IncompleteBody":
-		return &consoleapi.Error{Status: http.StatusBadRequest, Code: "upload_incomplete", Message: "The upload ended before all declared bytes were received. Nothing was saved; retry the upload."}
+		return &api.Error{Status: http.StatusBadRequest, Code: "upload_incomplete", Message: "The upload ended before all declared bytes were received. Nothing was saved; retry the upload."}
 	case "EntityTooLarge":
-		return &consoleapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large", Message: "The upload exceeds the storage server's object size limit."}
+		return &api.Error{Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large", Message: "The upload exceeds the storage server's object size limit."}
 	case "EntityTooSmall", "InvalidPart", "InvalidPartOrder":
-		return &consoleapi.Error{Status: http.StatusBadRequest, Code: "upload_invalid_part", Message: "One or more uploaded parts were rejected. Nothing was saved; retry the upload."}
+		return &api.Error{Status: http.StatusBadRequest, Code: "upload_invalid_part", Message: "One or more uploaded parts were rejected. Nothing was saved; retry the upload."}
 	case "AdminRedirectDisabled":
-		return &consoleapi.Error{Status: http.StatusBadGateway, Code: "AdminRedirectDisabled", Message: "The management endpoint redirected the request. Check its configured address."}
+		return &api.Error{Status: http.StatusBadGateway, Code: "AdminRedirectDisabled", Message: "The management endpoint redirected the request. Check its configured address."}
 	case "NotImplemented", "XMinioAdminNotImplemented":
-		return &consoleapi.Error{Status: http.StatusNotImplemented, Code: "NotSupported", Message: "The storage server does not support this operation."}
+		return &api.Error{Status: http.StatusNotImplemented, Code: "NotSupported", Message: "The storage server does not support this operation."}
 	case "SlowDown", "ServiceUnavailable":
-		return &consoleapi.Error{Status: http.StatusServiceUnavailable, Code: "Unavailable", Message: "The storage server is temporarily unavailable."}
+		return &api.Error{Status: http.StatusServiceUnavailable, Code: "Unavailable", Message: "The storage server is temporarily unavailable."}
 	default:
-		return &consoleapi.Error{Status: http.StatusBadGateway, Code: "UpstreamError", Message: "The storage server could not complete this request."}
+		return &api.Error{Status: http.StatusBadGateway, Code: "UpstreamError", Message: "The storage server could not complete this request."}
 	}
 }

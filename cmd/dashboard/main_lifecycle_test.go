@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 // lifecycleOutput allows run's startup writer and the test to observe the real
@@ -175,7 +175,7 @@ func TestRunLocalConsoleLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var listing struct {
-		Buckets []consoleapi.Bucket `json:"buckets"`
+		Buckets []api.Bucket `json:"buckets"`
 	}
 	decodeError = json.NewDecoder(response.Body).Decode(&listing)
 	_ = response.Body.Close()

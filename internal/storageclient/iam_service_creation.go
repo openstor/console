@@ -8,22 +8,22 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 )
 
-var _ consoleapi.IAMRelationshipServiceCreationBackend = (*Client)(nil)
+var _ api.IAMRelationshipServiceCreationBackend = (*Client)(nil)
 
 const nativeServiceCreationHeader = "X-OpenStor-IAM-Service-Creation"
 
-func (c *Client) IAMCreateRelationshipServiceAccount(ctx context.Context, args consoleapi.IAMActionRequest, relation consoleapi.IAMRelationships) (consoleapi.IAMActionResult, error) {
-	var result consoleapi.IAMActionResult
+func (c *Client) IAMCreateRelationshipServiceAccount(ctx context.Context, args api.IAMActionRequest, relation api.IAMRelationships) (api.IAMActionResult, error) {
+	var result api.IAMActionResult
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if args.Action != "service-account.create" || !consoleapi.ValidIAMAction(args) {
+	if args.Action != "service-account.create" || !api.ValidIAMAction(args) {
 		return result, invalidRequest()
 	}
 	if !relation.CoupledServiceCreation || relation.Kind != "user" || relation.Target != args.User || relation.StorageTarget != c.IAMStorageTarget() {
@@ -108,18 +108,18 @@ func (c *Client) IAMCreateRelationshipServiceAccount(ctx context.Context, args c
 		}
 	}
 	var created admin.AddServiceAccountResp
-	if json.Unmarshal(decoded, &created) != nil || !consoleapi.ValidIAMAccessKey(created.Credentials.AccessKey) || len(created.Credentials.SecretKey) < 8 || len(created.Credentials.SecretKey) > 128 || created.Credentials.ParentUser != args.User || created.Credentials.SessionToken != "" || !created.Credentials.Expiration.IsZero() || len(created.Credentials.Groups) != 0 || (created.Credentials.Status != "" && created.Credentials.Status != "on") || (args.AccessKey != "" && args.AccessKey != created.Credentials.AccessKey) || (args.SecretKey != "" && args.SecretKey != created.Credentials.SecretKey) {
+	if json.Unmarshal(decoded, &created) != nil || !api.ValidIAMAccessKey(created.Credentials.AccessKey) || len(created.Credentials.SecretKey) < 8 || len(created.Credentials.SecretKey) > 128 || created.Credentials.ParentUser != args.User || created.Credentials.SessionToken != "" || !created.Credentials.Expiration.IsZero() || len(created.Credentials.Groups) != 0 || (created.Credentials.Status != "" && created.Credentials.Status != "on") || (args.AccessKey != "" && args.AccessKey != created.Credentials.AccessKey) || (args.SecretKey != "" && args.SecretKey != created.Credentials.SecretKey) {
 		return result, outcomeUnknown()
 	}
 	ackArgs := args
 	ackArgs.SecretKey = created.Credentials.SecretKey
 	ackArgs.AccessKey = created.Credentials.AccessKey
-	if !consoleapi.ValidIAMAction(ackArgs) {
+	if !api.ValidIAMAction(ackArgs) {
 		return result, outcomeUnknown()
 	}
 	result.Outcome = "confirmed"
 	if args.SecretKey == "" {
-		result.Credentials = &consoleapi.IAMCredentials{AccessKey: created.Credentials.AccessKey, SecretKey: created.Credentials.SecretKey}
+		result.Credentials = &api.IAMCredentials{AccessKey: created.Credentials.AccessKey, SecretKey: created.Credentials.SecretKey}
 	}
 	return result, nil
 }

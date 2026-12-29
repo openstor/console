@@ -147,7 +147,7 @@ func TestOpenStorSTSIntegration(t *testing.T) {
 	}
 	policy := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/allowed"]}]}`, bucket)
 	observed := &observingTransport{base: f.server.Client().Transport, t: t}
-	c, err := New(ctx, Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://console.example/callback", STSEndpoint: endpoint, SessionPolicy: policy, Transport: observed})
+	c, err := New(ctx, Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://server.example/callback", STSEndpoint: endpoint, SessionPolicy: policy, Transport: observed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestOpenStorSTSIntegration(t *testing.T) {
 	}
 	// A maximally permissive session policy cannot expand the upstream readonly role.
 	widePolicy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::*"]}]}`
-	wideClient, err := New(ctx, Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://console.example/callback", STSEndpoint: endpoint, SessionPolicy: widePolicy, Transport: observed})
+	wideClient, err := New(ctx, Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://server.example/callback", STSEndpoint: endpoint, SessionPolicy: widePolicy, Transport: observed})
 	if err != nil {
 		t.Fatal(err)
 	}

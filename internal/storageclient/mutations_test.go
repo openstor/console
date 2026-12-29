@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestUploadSingleRequiresPerRequestConditionalCapability(t *testing.T) {
@@ -82,7 +82,7 @@ func TestUploadSingleRequiresPerRequestConditionalCapability(t *testing.T) {
 			defer server.Close()
 			client := testClient(t, Config{S3URL: server.URL})
 			var acknowledged int64
-			result, err := client.Upload(context.Background(), "bucket", key, strings.NewReader("payload"), 7, consoleapi.UploadOptions{Overwrite: test.overwrite}, func(n int64) { acknowledged = n })
+			result, err := client.Upload(context.Background(), "bucket", key, strings.NewReader("payload"), 7, api.UploadOptions{Overwrite: test.overwrite}, func(n int64) { acknowledged = n })
 			if test.wantStatus != 0 {
 				assertAPIError(t, err, test.wantStatus, test.wantCode)
 				if puts.Load() != test.wantPuts || acknowledged != 0 {
@@ -202,7 +202,7 @@ func TestUploadMultipartUsesSequentialOwnedPartsAndOpaqueKeys(t *testing.T) {
 	defer server.Close()
 	client := testClient(t, Config{S3URL: server.URL})
 	var progress []int64
-	result, err := client.Upload(context.Background(), "bucket", key, reader, size, consoleapi.UploadOptions{}, func(n int64) { progress = append(progress, n) })
+	result, err := client.Upload(context.Background(), "bucket", key, reader, size, api.UploadOptions{}, func(n int64) { progress = append(progress, n) })
 	if err != nil || result.Size != size || result.ETag != "complete-etag" {
 		t.Fatalf("multipart result failed: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestUploadCancellationUsesIndependentOwnedCleanupAndReportsFailure(t *testi
 			}))
 			defer server.Close()
 			client := testClient(t, Config{S3URL: server.URL})
-			_, err := client.Upload(ctx, "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
+			_, err := client.Upload(ctx, "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
 			if cleanupStatus == 204 {
 				assertAPIError(t, err, 499, "Canceled")
 			} else {
@@ -307,9 +307,9 @@ func TestMutationLostAcknowledgementIsUnknownWithoutRetryOrRedirect(t *testing.T
 			case http.MethodDelete:
 				err = client.DeleteObject(context.Background(), "bucket", "object")
 			case http.MethodPut:
-				_, err = client.Upload(context.Background(), "bucket", "object", strings.NewReader("payload"), 7, consoleapi.UploadOptions{Overwrite: true}, nil)
+				_, err = client.Upload(context.Background(), "bucket", "object", strings.NewReader("payload"), 7, api.UploadOptions{Overwrite: true}, nil)
 			default:
-				_, err = client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
+				_, err = client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
 			}
 			if method == http.MethodDelete {
 				assertAPIError(t, err, 502, "UpstreamError")
@@ -348,7 +348,7 @@ func TestUploadValidationAndLengthMismatchNeverCommits(t *testing.T) {
 		{"object", strings.NewReader("x"), 2, 400, "upload_size_mismatch"},
 		{"object", strings.NewReader("xx"), 1, 400, "upload_size_mismatch"},
 	} {
-		_, err := client.Upload(context.Background(), "bucket", test.key, test.body, test.size, consoleapi.UploadOptions{Overwrite: true}, nil)
+		_, err := client.Upload(context.Background(), "bucket", test.key, test.body, test.size, api.UploadOptions{Overwrite: true}, nil)
 		assertAPIError(t, err, test.status, test.code)
 	}
 	if requests.Load() != 0 {
@@ -434,11 +434,11 @@ func TestConditionalCapabilityDoesNotCrossConcurrentUploads(t *testing.T) {
 	client := testClient(t, Config{S3URL: server.URL})
 	results := make(chan error, 2)
 	go func() {
-		_, err := client.Upload(context.Background(), "bucket", "supported", bytes.NewReader([]byte{1}), 1, consoleapi.UploadOptions{}, nil)
+		_, err := client.Upload(context.Background(), "bucket", "supported", bytes.NewReader([]byte{1}), 1, api.UploadOptions{}, nil)
 		results <- err
 	}()
 	go func() {
-		_, err := client.Upload(context.Background(), "bucket", "unsupported", bytes.NewReader([]byte{1}), 1, consoleapi.UploadOptions{}, nil)
+		_, err := client.Upload(context.Background(), "bucket", "unsupported", bytes.NewReader([]byte{1}), 1, api.UploadOptions{}, nil)
 		results <- err
 	}()
 	var succeeded, unsupported int
@@ -500,7 +500,7 @@ func TestUploadAtomicConditionRejectsConcurrentObjectCreation(t *testing.T) {
 			}))
 			defer server.Close()
 			client := testClient(t, Config{S3URL: server.URL})
-			_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: size}, size, consoleapi.UploadOptions{}, nil)
+			_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: size}, size, api.UploadOptions{}, nil)
 			assertAPIError(t, err, 409, "object_exists")
 			if commits.Load() != 1 || (size > uploadPartSize && aborts.Load() != 1) {
 				t.Fatal("conditional failure retried or skipped owned cleanup")
@@ -538,7 +538,7 @@ func TestMultipartLengthMismatchAbortsWithoutCompletion(t *testing.T) {
 			defer server.Close()
 			client := testClient(t, Config{S3URL: server.URL})
 			const size = uploadPartSize + 2
-			_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: size + delta}, size, consoleapi.UploadOptions{Overwrite: true}, nil)
+			_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: size + delta}, size, api.UploadOptions{Overwrite: true}, nil)
 			assertAPIError(t, err, 400, "upload_size_mismatch")
 			// Prefetch can detect the final length mismatch before the first PUT
 			// reaches the server; it must never dispatch the invalid final part.
@@ -578,7 +578,7 @@ func TestMultipartCompletionAcknowledgementHasWholeMetadataDeadline(t *testing.T
 	client.metadataTimeout = 50 * time.Millisecond
 	result := make(chan error, 1)
 	go func() {
-		_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
+		_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
 		result <- err
 	}()
 	select {
@@ -618,7 +618,7 @@ func TestMultipartCleanupNeverFollowsCredentialRedirect(t *testing.T) {
 	}))
 	defer server.Close()
 	client := testClient(t, Config{S3URL: server.URL})
-	_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
+	_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
 	assertAPIError(t, err, 502, "cleanup_failed")
 	if aborts.Load() != 1 || forwarded.Load() != 0 {
 		t.Fatal("cleanup retried or forwarded startup credentials")

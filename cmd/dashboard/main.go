@@ -20,8 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/openstor/dashboard/internal/console"
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
+	"github.com/openstor/dashboard/internal/server"
 	"github.com/openstor/dashboard/internal/storageclient"
 )
 
@@ -158,10 +158,10 @@ func run(ctx context.Context, args []string, output, errorOutput io.Writer) erro
 		opts.dataDir = filepath.Join(opts.configDir, "console-data")
 	}
 	identity := fmt.Sprintf("%x", sha256.Sum256([]byte(clientConfig.S3URL+"\x00"+clientConfig.AccessKey)))
-	handler, err := console.New(console.Config{
+	handler, err := server.New(server.Config{
 		DataDir: opts.dataDir, Identity: identity,
 		Backend: backend, Alias: opts.alias, BaseURL: baseURL,
-		BackendFactory: func(ctx context.Context) (consoleapi.Backend, func(), error) {
+		BackendFactory: func(ctx context.Context) (api.Backend, func(), error) {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
@@ -200,7 +200,7 @@ func run(ctx context.Context, args []string, output, errorOutput io.Writer) erro
 		}
 	case <-ctx.Done():
 	case <-handler.Done():
-		_, _ = fmt.Fprintln(output, "The selected identity changed or an IAM outcome is uncertain. Verify its permissions and credentials in your terminal, update the alias if needed, and restart openstor-console.")
+		_, _ = fmt.Fprintln(output, "The selected identity changed or an IAM outcome is uncertain. Verify its permissions and credentials in your terminal, update the alias if needed, and restart openstor-server.")
 	}
 	// Every exit path cancels sessions before draining HTTP and waits for owned
 	// multipart cleanup before closing transports, including a failed Shutdown.

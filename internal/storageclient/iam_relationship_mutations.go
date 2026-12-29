@@ -11,16 +11,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 )
 
-var _ consoleapi.IAMRelationshipMutationsBackend = (*Client)(nil)
+var _ api.IAMRelationshipMutationsBackend = (*Client)(nil)
 
-func (c *Client) IAMReplaceRelationshipBindings(ctx context.Context, binding consoleapi.IAMBindings, relation consoleapi.IAMRelationships, policies []string) (consoleapi.IAMRelationshipMutationResult, error) {
-	var result consoleapi.IAMRelationshipMutationResult
+func (c *Client) IAMReplaceRelationshipBindings(ctx context.Context, binding api.IAMBindings, relation api.IAMRelationships, policies []string) (api.IAMRelationshipMutationResult, error) {
+	var result api.IAMRelationshipMutationResult
 	if !relation.CoupledBindings {
 		return result, iamRelationshipsUnknown()
 	}
@@ -29,7 +29,7 @@ func (c *Client) IAMReplaceRelationshipBindings(ctx context.Context, binding con
 	}
 	seen := map[string]bool{}
 	for _, policy := range policies {
-		if !consoleapi.ValidIAMName(policy) || strings.ContainsRune(policy, ',') || seen[policy] {
+		if !api.ValidIAMName(policy) || strings.ContainsRune(policy, ',') || seen[policy] {
 			return result, invalidRequest()
 		}
 		seen[policy] = true
@@ -43,10 +43,10 @@ func (c *Client) IAMReplaceRelationshipBindings(ctx context.Context, binding con
 	return c.dispatchRelationshipMutation(ctx, "iam-relationship-bindings", binding, relation, data, policies, false)
 }
 
-func (c *Client) dispatchRelationshipMutation(ctx context.Context, route string, binding consoleapi.IAMBindings, relation consoleapi.IAMRelationships, data []byte, policies []string, encrypt bool) (consoleapi.IAMRelationshipMutationResult, error) {
-	var result consoleapi.IAMRelationshipMutationResult
+func (c *Client) dispatchRelationshipMutation(ctx context.Context, route string, binding api.IAMBindings, relation api.IAMRelationships, data []byte, policies []string, encrypt bool) (api.IAMRelationshipMutationResult, error) {
+	var result api.IAMRelationshipMutationResult
 	target := c.IAMStorageTarget()
-	if !binding.Conditional || !validRevision(binding.Revision) || relation.StorageTarget != target || relation.Kind != binding.Kind || relation.Target != binding.Target || (binding.Kind != "user" && binding.Kind != "group") || !consoleapi.ValidIAMName(binding.Target) {
+	if !binding.Conditional || !validRevision(binding.Revision) || relation.StorageTarget != target || relation.Kind != binding.Kind || relation.Target != binding.Target || (binding.Kind != "user" && binding.Kind != "group") || !api.ValidIAMName(binding.Target) {
 		return result, iamRelationshipsUnknown()
 	}
 	// Reuse query validation to reject null, stale, malformed or mismatched scope

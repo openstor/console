@@ -103,7 +103,7 @@ func sign(k *rsa.PrivateKey, cl map[string]any) string {
 }
 func (f *fixture) client(t *testing.T) *Client {
 	t.Helper()
-	c, err := New(context.Background(), Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://console.example/callback", STSEndpoint: f.server.URL + "/sts", Transport: f.server.Client().Transport})
+	c, err := New(context.Background(), Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://server.example/callback", STSEndpoint: f.server.URL + "/sts", Transport: f.server.Client().Transport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestFlowRefreshAndRedaction(t *testing.T) {
 	}
 	f.mu.Lock()
 	verifier := f.form.Get("code_verifier")
-	if f.form.Get("code") != "authorization-code" || f.form.Get("redirect_uri") != "https://console.example/callback" {
+	if f.form.Get("code") != "authorization-code" || f.form.Get("redirect_uri") != "https://server.example/callback" {
 		t.Fatal("bad exchange")
 	}
 	f.mu.Unlock()
@@ -248,7 +248,7 @@ func TestTrustAndKeyRotation(t *testing.T) {
 		t.Fatal("HTTP accepted")
 	}
 	f.redirect = true
-	if _, err := New(context.Background(), Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://console.example/callback", STSEndpoint: f.server.URL + "/sts", Transport: f.server.Client().Transport}); err != ErrProtocol {
+	if _, err := New(context.Background(), Config{Issuer: f.server.URL, ClientID: "console", RedirectURI: "https://server.example/callback", STSEndpoint: f.server.URL + "/sts", Transport: f.server.Client().Transport}); err != ErrProtocol {
 		t.Fatal("redirect accepted", err)
 	}
 	f.redirect = false

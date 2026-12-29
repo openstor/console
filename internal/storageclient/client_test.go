@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func testClient(t *testing.T, cfg Config) *Client {
@@ -504,7 +504,7 @@ func TestInvalidConfigurationAndRequestsDoNotLeakTargets(t *testing.T) {
 
 func assertAPIError(t *testing.T, err error, status int, code string) {
 	t.Helper()
-	var apiError *consoleapi.Error
+	var apiError *api.Error
 	if !errors.As(err, &apiError) || apiError.Status != status || apiError.Code != code || strings.Contains(apiError.Message, "secret-marker") {
 		t.Fatalf("expected safe API error %d/%s, got %v", status, code, err)
 	}

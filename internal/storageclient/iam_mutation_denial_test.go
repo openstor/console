@@ -6,14 +6,14 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestIAMMutationLockedAuthorizationDenialIsConclusive(t *testing.T) {
 	for _, code := range []string{"XOpenStorIAMActionNotAllowed", "XMinioIAMActionNotAllowed"} {
 		data, _ := json.Marshal(map[string]string{"Code": code, "Message": "operation not allowed"})
 		observer := iamTransport{dispatched: true, status: 403, data: data, allowBody: true}
-		var result *consoleapi.Error
+		var result *api.Error
 		if !errors.As(observer.mutationError(nil), &result) || result.Status != 403 || result.Code != "iam_action_denied" {
 			t.Fatal("locked authorization rejection became an uncertain write")
 		}
@@ -23,7 +23,7 @@ func TestIAMMutationLockedAuthorizationDenialIsConclusive(t *testing.T) {
 		}
 	}
 	observer := iamTransport{dispatched: true, status: 403, data: []byte(`{"Code":"UnrecognizedIAMDenial","Message":"unknown"}`), allowBody: true}
-	var result *consoleapi.Error
+	var result *api.Error
 	if !errors.As(observer.mutationError(nil), &result) || result.Code != "outcome_unknown" {
 		t.Fatal("unknown error code became conclusive")
 	}

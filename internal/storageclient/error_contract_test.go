@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestConsoleTypedErrorsForEventHoldChecksumAndConditionalDelete(t *testing.T) {
@@ -93,11 +93,11 @@ func TestConsoleTypedErrorsForEventHoldChecksumAndConditionalDelete(t *testing.T
 			if test.operation == "delete" {
 				err = client.DeleteObject(context.Background(), "bucket", "object")
 			} else {
-				_, err = client.Upload(context.Background(), "bucket", "object", strings.NewReader("payload"), 7, consoleapi.UploadOptions{Overwrite: true}, nil)
+				_, err = client.Upload(context.Background(), "bucket", "object", strings.NewReader("payload"), 7, api.UploadOptions{Overwrite: true}, nil)
 			}
-			var apiErr *consoleapi.Error
+			var apiErr *api.Error
 			if !errors.As(err, &apiErr) || apiErr == nil {
-				t.Fatalf("error = %T %v, want *consoleapi.Error", err, err)
+				t.Fatalf("error = %T %v, want *api.Error", err, err)
 			}
 			if apiErr.Status != test.wantStatus || apiErr.Code != test.wantCode {
 				t.Fatalf("error = %d/%s (%q), want %d/%s", apiErr.Status, apiErr.Code, apiErr.Message, test.wantStatus, test.wantCode)
@@ -135,8 +135,8 @@ func TestConsoleMultipartPartChecksumErrorIsTypedAndAborts(t *testing.T) {
 	}))
 	defer server.Close()
 	client := testClient(t, Config{S3URL: server.URL})
-	_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
-	var apiErr *consoleapi.Error
+	_, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
+	var apiErr *api.Error
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusBadRequest || apiErr.Code != "checksum_mismatch" || strings.Contains(apiErr.Message, "secret-marker") {
 		t.Fatalf("multipart checksum error = %v", err)
 	}

@@ -8,18 +8,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
 
-var _ consoleapi.IAMRelationshipsBackend = (*Client)(nil)
+var _ api.IAMRelationshipsBackend = (*Client)(nil)
 
-func iamRelationshipsUnknown() *consoleapi.Error {
-	return &consoleapi.Error{Status: 501, Code: "identity_relationships_unknown", Message: "The server cannot establish authoritative native identity relationships. This snapshot cannot authorize an IAM change."}
+func iamRelationshipsUnknown() *api.Error {
+	return &api.Error{Status: 501, Code: "identity_relationships_unknown", Message: "The server cannot establish authoritative native identity relationships. This snapshot cannot authorize an IAM change."}
 }
-func (c *Client) IAMRelationships(ctx context.Context, kind, target string) (consoleapi.IAMRelationships, error) {
-	var result consoleapi.IAMRelationships
-	if !consoleapi.ValidIAMName(target) || (kind != "user" && kind != "group" && kind != "service-account") {
+func (c *Client) IAMRelationships(ctx context.Context, kind, target string) (api.IAMRelationships, error) {
+	var result api.IAMRelationships
+	if !api.ValidIAMName(target) || (kind != "user" && kind != "group" && kind != "service-account") {
 		return result, invalidRequest()
 	}
 	resp, err := c.nativeIAMRequest(ctx, "iam-relationships", http.MethodGet, kind, target, nil)
@@ -43,13 +43,13 @@ func (c *Client) IAMRelationships(ctx context.Context, kind, target string) (con
 	}
 	result, err = decodeIAMRelationships(data, resp.Header, kind, target, time.Now().UTC())
 	if err != nil {
-		return consoleapi.IAMRelationships{}, err
+		return api.IAMRelationships{}, err
 	}
 	result.StorageTarget = c.IAMStorageTarget()
 	return result, nil
 }
-func decodeIAMRelationships(data []byte, header http.Header, kind, target string, now time.Time) (consoleapi.IAMRelationships, error) {
-	var result consoleapi.IAMRelationships
+func decodeIAMRelationships(data []byte, header http.Header, kind, target string, now time.Time) (api.IAMRelationships, error) {
+	var result api.IAMRelationships
 	fields, err := managementJSONObject(data)
 	if err != nil {
 		return result, iamRelationshipsUnknown()
@@ -88,12 +88,12 @@ func decodeIAMRelationships(data []byte, header http.Header, kind, target string
 	if result.Kind != kind || result.Target != target || result.State != "known" || !validRevision(result.Revision) || result.AffectedAccessKeys == nil || len(result.AffectedAccessKeys) > 4096 || !result.ExpiresAt.After(now) || result.ExpiresAt.After(now.Add(time.Minute)) || singleProtocolHeader(header, "X-OpenStor-IAM-Relationships") != "v1" || singleProtocolHeader(header, "X-OpenStor-IAM-Impact-Revision") != result.Revision {
 		return result, iamRelationshipsUnknown()
 	}
-	if (kind == "service-account" && !consoleapi.ValidIAMAccessKey(result.NativeParent)) || (kind != "service-account" && result.NativeParent != "") {
+	if (kind == "service-account" && !api.ValidIAMAccessKey(result.NativeParent)) || (kind != "service-account" && result.NativeParent != "") {
 		return result, iamRelationshipsUnknown()
 	}
 	seen := map[string]bool{}
 	for _, key := range result.AffectedAccessKeys {
-		if !consoleapi.ValidIAMAccessKey(key) || seen[key] {
+		if !api.ValidIAMAccessKey(key) || seen[key] {
 			return result, iamRelationshipsUnknown()
 		}
 		seen[key] = true

@@ -17,7 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
@@ -36,18 +36,18 @@ const (
 	maxSelfReply           = 1024
 )
 
-var _ consoleapi.SettingsBackend = (*Client)(nil)
+var _ api.SettingsBackend = (*Client)(nil)
 
-func settingUnsupported() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusNotImplemented, Code: "settings_unsupported", Message: "This storage server cannot safely update this setting. Its current value can still be read."}
+func settingUnsupported() *api.Error {
+	return &api.Error{Status: http.StatusNotImplemented, Code: "settings_unsupported", Message: "This storage server cannot safely update this setting. Its current value can still be read."}
 }
 
-func settingConflict() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusConflict, Code: "setting_conflict", Message: "This setting changed since it was loaded. Reload it before editing again."}
+func settingConflict() *api.Error {
+	return &api.Error{Status: http.StatusConflict, Code: "setting_conflict", Message: "This setting changed since it was loaded. Reload it before editing again."}
 }
 
-func settingOutcomeUnknown() *consoleapi.Error {
-	return &consoleapi.Error{Status: http.StatusBadGateway, Code: "outcome_unknown", Message: "The current configuration could not be confirmed. Reload it before editing again; the change may already be saved."}
+func settingOutcomeUnknown() *api.Error {
+	return &api.Error{Status: http.StatusBadGateway, Code: "outcome_unknown", Message: "The current configuration could not be confirmed. Reload it before editing again; the change may already be saved."}
 }
 
 func validRevision(revision string) bool {
@@ -118,8 +118,8 @@ func (o *settingObservation) RoundTrip(req *http.Request) (*http.Response, error
 // The SDK builds the URL, bucket lookup and regional signature. Capture the
 // raw reply before its typed XML decoder can discard extensions. The clone has
 // its own transport and lookup state; the shared startup client is not changed.
-func (c *Client) bucketSetting(ctx context.Context, bucket, kind string) (consoleapi.BucketSetting, *settingObservation, error) {
-	result := consoleapi.BucketSetting{Bucket: bucket, Kind: kind, Format: "xml"}
+func (c *Client) bucketSetting(ctx context.Context, bucket, kind string) (api.BucketSetting, *settingObservation, error) {
+	result := api.BucketSetting{Bucket: bucket, Kind: kind, Format: "xml"}
 	if kind == "policy" {
 		result.Format = "json"
 	}
@@ -188,7 +188,7 @@ func (c *Client) bucketSetting(ctx context.Context, bucket, kind string) (consol
 	return result, observation, nil
 }
 
-func (c *Client) BucketSetting(ctx context.Context, bucket, kind string) (consoleapi.BucketSetting, error) {
+func (c *Client) BucketSetting(ctx context.Context, bucket, kind string) (api.BucketSetting, error) {
 	setting, _, err := c.bucketSetting(ctx, bucket, kind)
 	return setting, err
 }
@@ -222,7 +222,7 @@ func validatePolicyBucket(bucket, document string) error {
 			}
 			name, _, _ := strings.Cut(strings.TrimPrefix(resource, "arn:aws:s3:::"), "/")
 			if name != bucket && !strings.ContainsAny(name, "*?") {
-				return &consoleapi.Error{Status: 400, Code: "policy_bucket_mismatch", Message: "The policy Resource refers to a different bucket. Use the target bucket name in every S3 resource ARN."}
+				return &api.Error{Status: 400, Code: "policy_bucket_mismatch", Message: "The policy Resource refers to a different bucket. Use the target bucket name in every S3 resource ARN."}
 			}
 		}
 	}
@@ -305,8 +305,8 @@ func (c *Client) selectedCredentials(ctx context.Context) (credentials.Value, er
 // Save performs one conditional write, using the server-issued revision that
 // the browser loaded. A preceding GET is only capability/address discovery;
 // the atomic check happens in the server, including edits from another client.
-func (c *Client) SaveBucketSetting(ctx context.Context, bucket, kind, document, revision string, remove bool) (consoleapi.BucketSetting, error) {
-	result := consoleapi.BucketSetting{}
+func (c *Client) SaveBucketSetting(ctx context.Context, bucket, kind, document, revision string, remove bool) (api.BucketSetting, error) {
+	result := api.BucketSetting{}
 	if !validSettingTarget(bucket, kind) || !validRevision(revision) || (remove && (document != "" || kind == "versioning")) || (!remove && !validSettingDocument(kind, document)) {
 		return result, invalidRequest()
 	}
@@ -488,7 +488,7 @@ func managementErrorCode(data []byte, admin bool) (string, error) {
 
 // Only protocol-consistent, known pre-commit errors establish failure. Once
 // dispatched, redirects and unrecognized responses have uncertain outcome.
-func settingResponseError(status int, data []byte, admin, dispatched bool) *consoleapi.Error {
+func settingResponseError(status int, data []byte, admin, dispatched bool) *api.Error {
 	unknown := settingOutcomeUnknown
 	if admin {
 		unknown = outcomeUnknown
@@ -497,7 +497,7 @@ func settingResponseError(status int, data []byte, admin, dispatched bool) *cons
 		if dispatched {
 			return unknown()
 		}
-		return &consoleapi.Error{Status: http.StatusBadGateway, Code: "RedirectDisabled", Message: "The storage endpoint redirected the request. Check its configured address."}
+		return &api.Error{Status: http.StatusBadGateway, Code: "RedirectDisabled", Message: "The storage endpoint redirected the request. Check its configured address."}
 	}
 	code, err := managementErrorCode(data, admin)
 	if err != nil {
@@ -527,17 +527,17 @@ func settingResponseError(status int, data []byte, admin, dispatched bool) *cons
 		if status != http.StatusConflict {
 			return unknown()
 		}
-		return &consoleapi.Error{Status: http.StatusConflict, Code: "InvalidBucketState", Message: "The bucket's current lock or replication settings do not allow this change."}
+		return &api.Error{Status: http.StatusConflict, Code: "InvalidBucketState", Message: "The bucket's current lock or replication settings do not allow this change."}
 	case "XOpenStorAdminRemoteTargetNotFoundError":
 		if status != http.StatusNotFound {
 			return unknown()
 		}
-		return &consoleapi.Error{Status: http.StatusNotFound, Code: code, Message: "The lifecycle storage target is not configured."}
+		return &api.Error{Status: http.StatusNotFound, Code: code, Message: "The lifecycle storage target is not configured."}
 	case "RemoteDestinationNotFoundError":
 		if status != http.StatusNotFound {
 			return unknown()
 		}
-		return &consoleapi.Error{Status: http.StatusNotFound, Code: code, Message: "The lifecycle destination bucket could not be found."}
+		return &api.Error{Status: http.StatusNotFound, Code: code, Message: "The lifecycle destination bucket could not be found."}
 	case "InvalidTokenId":
 		code = "InvalidToken"
 	}
@@ -564,8 +564,8 @@ func (c *Client) selfRequest(ctx context.Context, method string, body []byte) (*
 	return c.adminTransport.RoundTrip(req)
 }
 
-func (c *Client) SelfAccount(ctx context.Context) (consoleapi.SelfAccount, error) {
-	account := consoleapi.SelfAccount{Kind: "unknown", Status: "unknown"}
+func (c *Client) SelfAccount(ctx context.Context) (api.SelfAccount, error) {
+	account := api.SelfAccount{Kind: "unknown", Status: "unknown"}
 	if err := c.ready(ctx); err != nil {
 		return account, err
 	}
@@ -606,7 +606,7 @@ func (c *Client) SelfAccount(ctx context.Context) (consoleapi.SelfAccount, error
 	}
 	fields, err := managementJSONObject(data)
 	if err != nil {
-		return consoleapi.SelfAccount{}, normalizeError(err)
+		return api.SelfAccount{}, normalizeError(err)
 	}
 	// Exact lowerCamel names are the public protocol. encoding/json's
 	// case-insensitive struct matching would let aliases override its hint.
@@ -616,7 +616,7 @@ func (c *Client) SelfAccount(ctx context.Context) (consoleapi.SelfAccount, error
 	}{{"kind", &account.Kind}, {"status", &account.Status}, {"canRotateSecret", &account.CanRotateSecret}} {
 		if value, found := fields[field.name]; found {
 			if err := json.Unmarshal(value, field.out); err != nil {
-				return consoleapi.SelfAccount{}, normalizeError(err)
+				return api.SelfAccount{}, normalizeError(err)
 			}
 		}
 	}
@@ -643,7 +643,7 @@ func (c *Client) RotateOwnSecret(ctx context.Context, newSecret string) error {
 		return err
 	}
 	if !account.CanRotateSecret {
-		return &consoleapi.Error{Status: http.StatusNotImplemented, Code: "secret_rotation_unsupported", Message: "This identity or storage server does not support safe secret rotation."}
+		return &api.Error{Status: http.StatusNotImplemented, Code: "secret_rotation_unsupported", Message: "This identity or storage server does not support safe secret rotation."}
 	}
 	credential, err := c.selectedCredentials(ctx)
 	if err != nil {

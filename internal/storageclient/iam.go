@@ -15,38 +15,38 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	sdkadmin "github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 )
 
-var _ consoleapi.IAMBackend = (*Client)(nil)
+var _ api.IAMBackend = (*Client)(nil)
 
 const maxIAMReply = 4 << 20
 
-func iamUnsupported() *consoleapi.Error {
-	return &consoleapi.Error{Status: 501, Code: "iam_unsupported", Message: "This identity or storage server does not support native IAM management."}
+func iamUnsupported() *api.Error {
+	return &api.Error{Status: 501, Code: "iam_unsupported", Message: "This identity or storage server does not support native IAM management."}
 }
 
-func bindingUnsupported() *consoleapi.Error {
-	return &consoleapi.Error{Status: 501, Code: "policy_bindings_unsupported", Message: "This server cannot safely replace policy bindings. View bindings here and update them with an administrative client until conditional updates are supported."}
+func bindingUnsupported() *api.Error {
+	return &api.Error{Status: 501, Code: "policy_bindings_unsupported", Message: "This server cannot safely replace policy bindings. View bindings here and update them with an administrative client until conditional updates are supported."}
 }
 
-func iamConflict(code, message string) *consoleapi.Error {
-	return &consoleapi.Error{Status: 409, Code: code, Message: message}
+func iamConflict(code, message string) *api.Error {
+	return &api.Error{Status: 409, Code: code, Message: message}
 }
 
-func iamError(err error) *consoleapi.Error {
+func iamError(err error) *api.Error {
 	code := sdkadmin.ToErrorResponse(err).Code
 	switch code {
 	case "XOpenStorAdminNoSuchUser", "XOpenStorAdminNoSuchGroup", "XOpenStorAdminNoSuchPolicy", "XMinioAdminNoSuchUser", "XMinioAdminNoSuchGroup", "XMinioAdminNoSuchPolicy":
-		return &consoleapi.Error{Status: 404, Code: "iam_not_found", Message: "The IAM user, group or policy could not be found. Reload the list."}
+		return &api.Error{Status: 404, Code: "iam_not_found", Message: "The IAM user, group or policy could not be found. Reload the list."}
 	case "XOpenStorAdminGroupNotEmpty", "XMinioAdminGroupNotEmpty":
 		return iamConflict("group_not_empty", "Remove every member before deleting this group.")
 	case "XOpenStorIAMActionNotAllowed", "XMinioIAMActionNotAllowed", "XOpenStorInvalidIAMCredentials", "XMinioInvalidIAMCredentials", "XOpenStorAdminActionNotAllowed", "XMinioAdminActionNotAllowed":
-		return &consoleapi.Error{Status: 403, Code: "iam_action_denied", Message: "This identity cannot manage the selected IAM target. Root, temporary and external identities have additional restrictions."}
+		return &api.Error{Status: 403, Code: "iam_action_denied", Message: "This identity cannot manage the selected IAM target. Root, temporary and external identities have additional restrictions."}
 	case "XOpenStorAdminInvalidArgument", "XOpenStorAdminInvalidAccessKey", "XOpenStorAdminInvalidSecretKey", "XOpenStorAdminConfigBadJSON", "XMinioAdminInvalidArgument", "XMinioAdminInvalidAccessKey", "XMinioAdminInvalidSecretKey", "XMinioAdminConfigBadJSON":
 		return invalidRequest()
 	}
@@ -154,8 +154,8 @@ func policyNames(value string) []string {
 	return names(result)
 }
 
-func (c *Client) IAMUsers(ctx context.Context) (consoleapi.IAMUsers, error) {
-	result := consoleapi.IAMUsers{Users: []consoleapi.IAMUser{}}
+func (c *Client) IAMUsers(ctx context.Context) (api.IAMUsers, error) {
+	result := api.IAMUsers{Users: []api.IAMUser{}}
 	ctx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
 	defer cancel()
 	admin, _, _, err := c.iamClient(ctx, false)
@@ -174,14 +174,14 @@ func (c *Client) IAMUsers(ctx context.Context) (consoleapi.IAMUsers, error) {
 		if known {
 			memberships = names(info.MemberOf)
 		}
-		result.Users = append(result.Users, consoleapi.IAMUser{AccessKey: accessKey, Status: string(info.Status), Policies: policyNames(info.PolicyName), MemberOf: memberships, MemberOfKnown: known})
+		result.Users = append(result.Users, api.IAMUser{AccessKey: accessKey, Status: string(info.Status), Policies: policyNames(info.PolicyName), MemberOf: memberships, MemberOfKnown: known})
 	}
 	sort.Slice(result.Users, func(i, j int) bool { return result.Users[i].AccessKey < result.Users[j].AccessKey })
 	return result, nil
 }
 
-func (c *Client) IAMGroups(ctx context.Context) (consoleapi.IAMGroups, error) {
-	result := consoleapi.IAMGroups{Groups: []consoleapi.IAMGroup{}}
+func (c *Client) IAMGroups(ctx context.Context) (api.IAMGroups, error) {
+	result := api.IAMGroups{Groups: []api.IAMGroup{}}
 	ctx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
 	defer cancel()
 	admin, _, _, err := c.iamClient(ctx, false)
@@ -193,21 +193,21 @@ func (c *Client) IAMGroups(ctx context.Context) (consoleapi.IAMGroups, error) {
 		return result, iamError(err)
 	}
 	if len(groups) > 1000 {
-		return result, &consoleapi.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many IAM groups for one console view."}
+		return result, &api.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many IAM groups for one console view."}
 	}
 	for _, name := range names(groups) {
 		info, err := admin.GetGroupDescription(ctx, name)
 		if err != nil {
 			return result, iamError(err)
 		}
-		result.Groups = append(result.Groups, consoleapi.IAMGroup{Name: name, Status: info.Status, Members: names(info.Members), Policies: policyNames(info.Policy)})
+		result.Groups = append(result.Groups, api.IAMGroup{Name: name, Status: info.Status, Members: names(info.Members), Policies: policyNames(info.Policy)})
 	}
 	return result, nil
 }
 
-func (c *Client) IAMServiceAccounts(ctx context.Context, user string) (consoleapi.IAMServiceAccounts, error) {
-	result := consoleapi.IAMServiceAccounts{User: user, ServiceAccounts: []consoleapi.IAMServiceAccount{}}
-	if !consoleapi.ValidIAMAccessKey(user) {
+func (c *Client) IAMServiceAccounts(ctx context.Context, user string) (api.IAMServiceAccounts, error) {
+	result := api.IAMServiceAccounts{User: user, ServiceAccounts: []api.IAMServiceAccount{}}
+	if !api.ValidIAMAccessKey(user) {
 		return result, invalidRequest()
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
@@ -221,7 +221,7 @@ func (c *Client) IAMServiceAccounts(ctx context.Context, user string) (consoleap
 		return result, iamError(err)
 	}
 	if len(accounts.Accounts) > 1000 {
-		return result, &consoleapi.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many service accounts for one console view."}
+		return result, &api.Error{Status: 413, Code: "iam_limit", Message: "The server returned too many service accounts for one console view."}
 	}
 	for _, accessKey := range names(accounts.Accounts) {
 		info, err := admin.InfoServiceAccount(ctx, accessKey)
@@ -231,13 +231,13 @@ func (c *Client) IAMServiceAccounts(ctx context.Context, user string) (consoleap
 		if info.ParentUser != user {
 			return result, iamError(errors.New("inconsistent IAM parent"))
 		}
-		result.ServiceAccounts = append(result.ServiceAccounts, consoleapi.IAMServiceAccount{AccessKey: accessKey, ParentUser: info.ParentUser, Status: info.AccountStatus, ImpliedPolicy: info.ImpliedPolicy, Policy: info.Policy})
+		result.ServiceAccounts = append(result.ServiceAccounts, api.IAMServiceAccount{AccessKey: accessKey, ParentUser: info.ParentUser, Status: info.AccountStatus, ImpliedPolicy: info.ImpliedPolicy, Policy: info.Policy})
 	}
 	return result, nil
 }
 
-func (c *Client) IAMPolicies(ctx context.Context) (consoleapi.IAMPolicies, error) {
-	result := consoleapi.IAMPolicies{Policies: []consoleapi.IAMPolicy{}}
+func (c *Client) IAMPolicies(ctx context.Context) (api.IAMPolicies, error) {
+	result := api.IAMPolicies{Policies: []api.IAMPolicy{}}
 	ctx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
 	defer cancel()
 	admin, _, _, err := c.iamClient(ctx, false)
@@ -253,7 +253,7 @@ func (c *Client) IAMPolicies(ctx context.Context) (consoleapi.IAMPolicies, error
 		if err != nil {
 			return result, iamError(err)
 		}
-		result.Policies = append(result.Policies, consoleapi.IAMPolicy{Name: name, Document: string(data)})
+		result.Policies = append(result.Policies, api.IAMPolicy{Name: name, Document: string(data)})
 	}
 	sort.Slice(result.Policies, func(i, j int) bool { return result.Policies[i].Name < result.Policies[j].Name })
 	return result, nil
@@ -267,15 +267,15 @@ func randomIAMSecret() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-func (c *Client) IAMAction(ctx context.Context, args consoleapi.IAMActionRequest) (consoleapi.IAMActionResult, error) {
-	result := consoleapi.IAMActionResult{Outcome: "confirmed"}
+func (c *Client) IAMAction(ctx context.Context, args api.IAMActionRequest) (api.IAMActionResult, error) {
+	result := api.IAMActionResult{Outcome: "confirmed"}
 	if args.Action == "user.policies" || args.Action == "group.policies" {
 		return c.replaceIAMBindings(ctx, args)
 	}
 	if strings.Contains(args.Action, "policies") || len(args.Policies) != 0 {
 		return result, bindingUnsupported()
 	}
-	if !consoleapi.ValidIAMAction(args) {
+	if !api.ValidIAMAction(args) {
 		return result, invalidRequest()
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.metadataTimeout)
@@ -292,7 +292,7 @@ func (c *Client) IAMAction(ctx context.Context, args consoleapi.IAMActionRequest
 		return result, iamUnsupported()
 	}
 	if account.Kind == "root" && (args.User == credential.AccessKeyID || args.AccessKey == credential.AccessKeyID) {
-		return result, &consoleapi.Error{Status: 403, Code: "immutable_root", Message: "Root credentials are configured by the storage server and cannot be changed here."}
+		return result, &api.Error{Status: 403, Code: "immutable_root", Message: "Root credentials are configured by the storage server and cannot be changed here."}
 	}
 	var policy *iampolicy.Policy
 	if args.Policy != "" {
@@ -315,7 +315,7 @@ func (c *Client) IAMAction(ctx context.Context, args consoleapi.IAMActionRequest
 		var exists bool
 		userInfo, exists = users[args.User]
 		if !exists {
-			return result, &consoleapi.Error{Status: 404, Code: "iam_not_found", Message: "Only a listed native IAM user can be changed here."}
+			return result, &api.Error{Status: 404, Code: "iam_not_found", Message: "Only a listed native IAM user can be changed here."}
 		}
 		result.RestartRequired = args.User == credential.AccessKeyID
 		if args.Action == "user.delete" {
@@ -348,7 +348,7 @@ func (c *Client) IAMAction(ctx context.Context, args consoleapi.IAMActionRequest
 			exists = exists || group == args.Group
 		}
 		if !exists {
-			return result, &consoleapi.Error{Status: 404, Code: "iam_not_found", Message: "The selected group no longer exists."}
+			return result, &api.Error{Status: 404, Code: "iam_not_found", Message: "The selected group no longer exists."}
 		}
 		if exists {
 			groupInfo, err = admin.GetGroupDescription(ctx, args.Group)
@@ -423,10 +423,10 @@ func (c *Client) IAMAction(ctx context.Context, args consoleapi.IAMActionRequest
 		created, createErr := mutationClient.AddServiceAccount(ctx, sdkadmin.AddServiceAccountReq{TargetUser: args.User, AccessKey: args.AccessKey, SecretKey: args.SecretKey, Policy: policy})
 		err = createErr
 		if err == nil {
-			if !consoleapi.ValidIAMAccessKey(created.AccessKey) || len(created.SecretKey) < 8 || (args.AccessKey != "" && args.AccessKey != created.AccessKey) || (args.SecretKey != "" && args.SecretKey != created.SecretKey) || (created.ParentUser != "" && created.ParentUser != args.User) {
+			if !api.ValidIAMAccessKey(created.AccessKey) || len(created.SecretKey) < 8 || (args.AccessKey != "" && args.AccessKey != created.AccessKey) || (args.SecretKey != "" && args.SecretKey != created.SecretKey) || (created.ParentUser != "" && created.ParentUser != args.User) {
 				err = errors.New("invalid created IAM credential")
 			} else if args.SecretKey == "" {
-				result.Credentials = &consoleapi.IAMCredentials{AccessKey: created.AccessKey, SecretKey: created.SecretKey}
+				result.Credentials = &api.IAMCredentials{AccessKey: created.AccessKey, SecretKey: created.SecretKey}
 			}
 		}
 	case "service-account.enable", "service-account.disable", "service-account.rotate", "service-account.policy":
@@ -469,7 +469,7 @@ func (c *Client) nativeIAMRequest(ctx context.Context, route, method, kind, targ
 	return c.adminTransport.RoundTrip(req)
 }
 
-func (c *Client) createNativeIAM(ctx context.Context, args consoleapi.IAMActionRequest, result consoleapi.IAMActionResult, generated bool) (consoleapi.IAMActionResult, error) {
+func (c *Client) createNativeIAM(ctx context.Context, args api.IAMActionRequest, result api.IAMActionResult, generated bool) (api.IAMActionResult, error) {
 	kind, target := "user", args.User
 	if args.Action == "group.create" {
 		kind, target = "group", args.Group
@@ -480,7 +480,7 @@ func (c *Client) createNativeIAM(ctx context.Context, args consoleapi.IAMActionR
 	}
 	if singleProtocolHeader(resp.Header, "X-OpenStor-IAM-Create") != "v1" && (resp.StatusCode == 200 || resp.StatusCode == 400 || resp.StatusCode == 404 || resp.StatusCode == 501) {
 		_ = resp.Body.Close()
-		return result, &consoleapi.Error{Status: 501, Code: "iam_create_unsupported", Message: "This server cannot safely create a new user or group without overwriting an existing target. Upgrade its IAM create-only protocol before using this action."}
+		return result, &api.Error{Status: 501, Code: "iam_create_unsupported", Message: "This server cannot safely create a new user or group without overwriting an existing target. Upgrade its IAM create-only protocol before using this action."}
 	}
 	data, err := readBounded(resp.Body, maxSelfReply)
 	if err != nil {
@@ -536,20 +536,20 @@ func (c *Client) createNativeIAM(ctx context.Context, args consoleapi.IAMActionR
 		return result, outcomeUnknown()
 	}
 	if generated {
-		result.Credentials = &consoleapi.IAMCredentials{AccessKey: args.User, SecretKey: args.SecretKey}
+		result.Credentials = &api.IAMCredentials{AccessKey: args.User, SecretKey: args.SecretKey}
 	}
 	args.SecretKey = ""
 	return result, nil
 }
 
-func (c *Client) rotateNativeIAMSecret(ctx context.Context, args consoleapi.IAMActionRequest, result consoleapi.IAMActionResult) (consoleapi.IAMActionResult, error) {
+func (c *Client) rotateNativeIAMSecret(ctx context.Context, args api.IAMActionRequest, result api.IAMActionResult) (api.IAMActionResult, error) {
 	resp, err := c.nativeIAMRequest(ctx, "iam-user-secret", http.MethodGet, "user", args.User, nil)
 	if err != nil {
 		return result, iamError(err)
 	}
 	if singleProtocolHeader(resp.Header, "X-OpenStor-IAM-User-Secret") != "v1" && (resp.StatusCode == 200 || resp.StatusCode == 400 || resp.StatusCode == 404 || resp.StatusCode == 501) {
 		_ = resp.Body.Close()
-		return result, &consoleapi.Error{Status: 501, Code: "iam_secret_unsupported", Message: "This server cannot safely rotate another user's secret without changing its status. Upgrade its secret-only IAM protocol before using this action."}
+		return result, &api.Error{Status: 501, Code: "iam_secret_unsupported", Message: "This server cannot safely rotate another user's secret without changing its status. Upgrade its secret-only IAM protocol before using this action."}
 	}
 	data, err := readBounded(resp.Body, maxSelfReply)
 	if err != nil {
@@ -629,8 +629,8 @@ func (c *Client) iamBindingsRequest(ctx context.Context, method, kind, target, r
 	return c.adminTransport.RoundTrip(req)
 }
 
-func parseIAMBindings(resp *http.Response, data []byte, kind, target string) (consoleapi.IAMBindings, error) {
-	result := consoleapi.IAMBindings{}
+func parseIAMBindings(resp *http.Response, data []byte, kind, target string) (api.IAMBindings, error) {
+	result := api.IAMBindings{}
 	fields, err := managementJSONObject(data)
 	if err != nil {
 		return result, err
@@ -641,19 +641,19 @@ func parseIAMBindings(resp *http.Response, data []byte, kind, target string) (co
 	}{{"kind", &result.Kind}, {"target", &result.Target}, {"policies", &result.Policies}, {"revision", &result.Revision}, {"conditional", &result.Conditional}} {
 		value, found := fields[field.name]
 		if !found || json.Unmarshal(value, field.out) != nil {
-			return consoleapi.IAMBindings{}, errors.New("invalid IAM binding field")
+			return api.IAMBindings{}, errors.New("invalid IAM binding field")
 		}
 	}
 	if result.Kind != kind || result.Target != target || !result.Conditional || result.Policies == nil || !validRevision(result.Revision) || singleProtocolHeader(resp.Header, iamBindingsCapability) != "v1" || singleProtocolHeader(resp.Header, iamBindingsRevision) != result.Revision {
-		return consoleapi.IAMBindings{}, errors.New("invalid IAM binding response")
+		return api.IAMBindings{}, errors.New("invalid IAM binding response")
 	}
 	seen := map[string]bool{}
 	if len(result.Policies) > 100 {
-		return consoleapi.IAMBindings{}, errors.New("too many IAM policies")
+		return api.IAMBindings{}, errors.New("too many IAM policies")
 	}
 	for _, policy := range result.Policies {
-		if !consoleapi.ValidIAMName(policy) || strings.ContainsRune(policy, ',') || seen[policy] {
-			return consoleapi.IAMBindings{}, errors.New("invalid IAM policy binding")
+		if !api.ValidIAMName(policy) || strings.ContainsRune(policy, ',') || seen[policy] {
+			return api.IAMBindings{}, errors.New("invalid IAM policy binding")
 		}
 		seen[policy] = true
 	}
@@ -661,9 +661,9 @@ func parseIAMBindings(resp *http.Response, data []byte, kind, target string) (co
 	return result, nil
 }
 
-func (c *Client) IAMBindings(ctx context.Context, kind, target string) (consoleapi.IAMBindings, error) {
-	result := consoleapi.IAMBindings{Kind: kind, Target: target, Policies: []string{}}
-	if (kind != "user" && kind != "group") || !consoleapi.ValidIAMName(target) {
+func (c *Client) IAMBindings(ctx context.Context, kind, target string) (api.IAMBindings, error) {
+	result := api.IAMBindings{Kind: kind, Target: target, Policies: []string{}}
+	if (kind != "user" && kind != "group") || !api.ValidIAMName(target) {
 		return result, invalidRequest()
 	}
 	if err := c.ready(ctx); err != nil {
@@ -716,9 +716,9 @@ func (c *Client) IAMBindings(ctx context.Context, kind, target string) (consolea
 	return parsed, nil
 }
 
-func (c *Client) replaceIAMBindings(ctx context.Context, args consoleapi.IAMActionRequest) (consoleapi.IAMActionResult, error) {
-	result := consoleapi.IAMActionResult{Outcome: "confirmed"}
-	if !consoleapi.ValidIAMAction(args) {
+func (c *Client) replaceIAMBindings(ctx context.Context, args api.IAMActionRequest) (api.IAMActionResult, error) {
+	result := api.IAMActionResult{Outcome: "confirmed"}
+	if !api.ValidIAMAction(args) {
 		return result, invalidRequest()
 	}
 	kind, target := "user", args.User
@@ -747,7 +747,7 @@ func (c *Client) replaceIAMBindings(ctx context.Context, args consoleapi.IAMActi
 		return result, iamError(err)
 	}
 	if account.Kind == "root" && kind == "user" && target == credential.AccessKeyID {
-		return result, &consoleapi.Error{Status: 403, Code: "immutable_root", Message: "Root policy bindings cannot be changed here."}
+		return result, &api.Error{Status: 403, Code: "immutable_root", Message: "Root policy bindings cannot be changed here."}
 	}
 	result.RestartRequired = kind == "user" && target == credential.AccessKeyID
 	if account.Kind == "service" {

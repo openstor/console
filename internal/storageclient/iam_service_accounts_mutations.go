@@ -11,22 +11,22 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	iampolicy "github.com/openstor/openstor-sdk/v8/pkg/iampolicy"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 )
 
-var _ consoleapi.IAMRelationshipServiceAccountsBackend = (*Client)(nil)
+var _ api.IAMRelationshipServiceAccountsBackend = (*Client)(nil)
 
-func validConditionalServiceAccountAction(args consoleapi.IAMActionRequest) bool {
+func validConditionalServiceAccountAction(args api.IAMActionRequest) bool {
 	switch args.Action {
 	case "service-account.enable", "service-account.disable", "service-account.rotate", "service-account.policy", "service-account.delete":
 	default:
 		return false
 	}
-	if !consoleapi.ValidIAMAction(args) || len(args.Policy) > 16<<10 {
+	if !api.ValidIAMAction(args) || len(args.Policy) > 16<<10 {
 		return false
 	}
 	if args.Action == "service-account.policy" {
@@ -35,13 +35,13 @@ func validConditionalServiceAccountAction(args consoleapi.IAMActionRequest) bool
 	}
 	return true
 }
-func (c *Client) IAMMutateRelationshipServiceAccount(ctx context.Context, args consoleapi.IAMActionRequest, relation consoleapi.IAMRelationships) (consoleapi.IAMServiceAccountMutationResult, error) {
-	var result consoleapi.IAMServiceAccountMutationResult
+func (c *Client) IAMMutateRelationshipServiceAccount(ctx context.Context, args api.IAMActionRequest, relation api.IAMRelationships) (api.IAMServiceAccountMutationResult, error) {
+	var result api.IAMServiceAccountMutationResult
 	target := c.IAMStorageTarget()
 	if !validConditionalServiceAccountAction(args) {
 		return result, invalidRequest()
 	}
-	if relation.Kind != "service-account" || relation.Target != args.AccessKey || !relation.CoupledServiceAccounts || relation.StorageTarget != target || !consoleapi.ValidIAMAccessKey(relation.NativeParent) || relation.NativeParent == args.AccessKey || len(relation.AffectedAccessKeys) != 1 || relation.AffectedAccessKeys[0] != args.AccessKey {
+	if relation.Kind != "service-account" || relation.Target != args.AccessKey || !relation.CoupledServiceAccounts || relation.StorageTarget != target || !api.ValidIAMAccessKey(relation.NativeParent) || relation.NativeParent == args.AccessKey || len(relation.AffectedAccessKeys) != 1 || relation.AffectedAccessKeys[0] != args.AccessKey {
 		return result, iamRelationshipsUnknown()
 	}
 	data, _ := json.Marshal(relation)

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 )
 
@@ -110,7 +110,7 @@ func TestMultipartPipelineReadsNextPartDuringPutAndPreservesBothBuffers(t *testi
 	}))
 	defer server.Close()
 	client := testClient(t, Config{S3URL: server.URL})
-	result, err := client.Upload(ctx, "bucket", "object", reader, size, consoleapi.UploadOptions{Overwrite: true}, nil)
+	result, err := client.Upload(ctx, "bucket", "object", reader, size, api.UploadOptions{Overwrite: true}, nil)
 	if err != nil || result.Size != size || puts.Load() != 3 || maximumReads.Load() != 1 || maximumPuts.Load() != 1 {
 		t.Fatalf("bounded pipeline failed: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestMultipartPipelineAcknowledgesWhileNextReadIsBlockedAndCancels(t *testin
 	client := testClient(t, Config{S3URL: server.URL})
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.Upload(ctx, "bucket", "object", reader, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, func(n int64) {
+		_, err := client.Upload(ctx, "bucket", "object", reader, uploadPartSize+1, api.UploadOptions{Overwrite: true}, func(n int64) {
 			if n != uploadPartSize || progressCalls.Add(1) != 1 {
 				t.Error("progress was not the first upstream acknowledgement")
 			}
@@ -237,7 +237,7 @@ func TestMultipartPipelineReadFailureJoinsCanceledPutBeforeAbort(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.Upload(context.Background(), "bucket", "object", reader, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
+		_, err := client.Upload(context.Background(), "bucket", "object", reader, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
 		done <- err
 	}()
 	waitPipelineSignal(t, putCanceled, "PUT cancellation after a body failure")
@@ -321,7 +321,7 @@ func TestMultipartPipelinePartFailurePreservesErrorAndBorrowedReaderOwnership(t 
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.Upload(ctx, "bucket", "object", reader, uploadPartSize+1, consoleapi.UploadOptions{Overwrite: true}, nil)
+		_, err := client.Upload(ctx, "bucket", "object", reader, uploadPartSize+1, api.UploadOptions{Overwrite: true}, nil)
 		done <- err
 	}()
 	waitPipelineSignal(t, secondReadStarted, "borrowed-body read")

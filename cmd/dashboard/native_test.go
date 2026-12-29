@@ -9,19 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openstor/dashboard/internal/console"
+	"github.com/openstor/dashboard/internal/server"
 	"github.com/openstor/dashboard/internal/storageclient"
 )
 
 func TestNativeConfigurationRejectsStartupCredentialsAndInsecureEndpoints(t *testing.T) {
-	base := options{authMode: "native", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://console.example", address: "0.0.0.0:9090", tlsCert: "public.crt", tlsKey: "private.key"}
+	base := options{authMode: "native", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "0.0.0.0:9090", tlsCert: "public.crt", tlsKey: "private.key"}
 	for _, change := range []func(*options){
 		func(o *options) { o.alias = "root-alias" }, func(o *options) { o.configDir = "/config" },
 		func(o *options) { o.containerListen = true },
-		func(o *options) { o.publicURL = "http://console.example" }, func(o *options) { o.publicURL = "https://0.0.0.0:9090" },
+		func(o *options) { o.publicURL = "http://server.example" }, func(o *options) { o.publicURL = "https://0.0.0.0:9090" },
 		func(o *options) { o.s3URL = "http://s3.example" }, func(o *options) { o.adminURL = "http://admin.example" },
 		func(o *options) { o.s3URL = "https://root:secret@s3.example" }, func(o *options) { o.adminURL = "https://admin.example/prefix" },
-		func(o *options) { o.tlsKey = "" }, func(o *options) { o.address = "console.example:9090" },
+		func(o *options) { o.tlsKey = "" }, func(o *options) { o.address = "server.example:9090" },
 		func(o *options) { o.address = "0.0.0.0:0" }, func(o *options) { o.address = "[::]:0" },
 		func(o *options) { o.address = "127.0.0.1:-1" }, func(o *options) { o.address = "127.0.0.1:65536" },
 		func(o *options) { o.allowSharing = true },
@@ -58,12 +58,12 @@ func TestNativeAuthenticatorUsesSubmittedCredentialsAndStableTargetIdentity(t *t
 	defer upstream.Close()
 	trust := upstream.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	auth := nativeAuthenticator(storageclient.Config{S3URL: upstream.URL, AdminURL: upstream.URL, RootCAs: trust, AdminRootCAs: trust, AccessKey: "startup-root", SecretKey: "startup-secret", SessionToken: "startup-token"})
-	first, err := auth(context.Background(), console.NativeCredentials{AccessKey: "alice", SecretKey: "first-secret"})
+	first, err := auth(context.Background(), server.NativeCredentials{AccessKey: "alice", SecretKey: "first-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Cleanup()
-	second, err := auth(context.Background(), console.NativeCredentials{AccessKey: "alice", SecretKey: "changed-secret"})
+	second, err := auth(context.Background(), server.NativeCredentials{AccessKey: "alice", SecretKey: "changed-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}

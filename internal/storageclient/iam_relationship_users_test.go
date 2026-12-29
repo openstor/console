@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestUserMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) {
@@ -29,7 +29,7 @@ func TestUserMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) 
 				action = "user.delete"
 				expectedStatus = "deleted"
 			}
-			relation := consoleapi.IAMRelationships{Kind: "user", Target: "team", State: "known", CoupledUsers: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"team", "child"}}
+			relation := api.IAMRelationships{Kind: "user", Target: "team", State: "known", CoupledUsers: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"team", "child"}}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				writes.Add(1)
 				if r.Method != "PUT" || r.URL.Path != "/openstor/admin/v3/iam-relationship-users" || r.URL.Query().Get("kind") != "user" || r.URL.Query().Get("target") != "team" {
@@ -63,7 +63,7 @@ func TestUserMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) 
 				}
 				impact := relation
 				impact.Revision = strings.Repeat("b", 64)
-				user := consoleapi.IAMUserMutationState{AccessKey: "team", Status: expectedStatus}
+				user := api.IAMUserMutationState{AccessKey: "team", Status: expectedStatus}
 				switch scenario {
 				case "changed-impact":
 					impact.AffectedAccessKeys = []string{"team"}
@@ -74,7 +74,7 @@ func TestUserMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) 
 				}
 				w.Header().Set("X-OpenStor-IAM-Relationships", "v1")
 				w.Header().Set("X-OpenStor-IAM-Impact-Revision", impact.Revision)
-				json.NewEncoder(w).Encode(consoleapi.IAMUserMutationResult{Outcome: "confirmed", User: user, Impact: impact})
+				json.NewEncoder(w).Encode(api.IAMUserMutationResult{Outcome: "confirmed", User: user, Impact: impact})
 			}))
 			defer server.Close()
 			client, err := New(Config{S3URL: server.URL, AdminURL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret, API: "S3v4", Path: "on"})
@@ -83,7 +83,7 @@ func TestUserMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) 
 			}
 			defer client.Close()
 			relation.StorageTarget = server.URL + "\x00" + server.URL
-			result, err := client.IAMMutateRelationshipUser(context.Background(), consoleapi.IAMActionRequest{Action: action, User: "team", ConfirmTarget: "team"}, relation)
+			result, err := client.IAMMutateRelationshipUser(context.Background(), api.IAMActionRequest{Action: action, User: "team", ConfirmTarget: "team"}, relation)
 			if writes.Load() != 1 {
 				t.Fatal("mutation replayed", writes.Load())
 			}
@@ -93,7 +93,7 @@ func TestUserMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) 
 				}
 				return
 			}
-			var failure *consoleapi.Error
+			var failure *api.Error
 			if !errors.As(err, &failure) {
 				t.Fatal("expected typed rejection", err)
 			}
@@ -120,10 +120,10 @@ func TestUserMutationRefusesUnsupportedOrStaleWithoutDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	base := consoleapi.IAMRelationships{Kind: "user", Target: "team", State: "known", CoupledUsers: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"team"}, StorageTarget: server.URL + "\x00" + server.URL}
+	base := api.IAMRelationships{Kind: "user", Target: "team", State: "known", CoupledUsers: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"team"}, StorageTarget: server.URL + "\x00" + server.URL}
 	for _, scenario := range []string{"create", "missing-capability", "expired", "wrong-target", "nil-impact", "missing-parent", "wrong-kind", "duplicate-scope", "unknown-state"} {
 		relation := base
-		args := consoleapi.IAMActionRequest{Action: "user.disable", User: "team", ConfirmTarget: "team"}
+		args := api.IAMActionRequest{Action: "user.disable", User: "team", ConfirmTarget: "team"}
 		switch scenario {
 		case "create":
 			args.Action = "user.create"

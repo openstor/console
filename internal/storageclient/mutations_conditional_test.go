@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 // Exercise the actual SDK requests against a server that rejects destination
@@ -123,7 +123,7 @@ func TestUploadConditionOnlyOnCommit(t *testing.T) {
 			}))
 			defer server.Close()
 			client := testClient(t, Config{S3URL: server.URL})
-			result, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: test.size}, test.size, consoleapi.UploadOptions{Overwrite: test.overwrite}, nil)
+			result, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: test.size}, test.size, api.UploadOptions{Overwrite: test.overwrite}, nil)
 			if test.conflict {
 				assertAPIError(t, err, http.StatusConflict, "object_exists")
 				if replaced.Load() || result.ETag != "" {
@@ -181,7 +181,7 @@ func TestMultipartCompletionForwardsPartChecksumsAndCommitCondition(t *testing.T
 	}))
 	defer server.Close()
 	client := testClient(t, Config{S3URL: server.URL})
-	result, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, consoleapi.UploadOptions{}, nil)
+	result, err := client.Upload(context.Background(), "bucket", "object", &generatedUploadReader{remaining: uploadPartSize + 1}, uploadPartSize+1, api.UploadOptions{}, nil)
 	if err != nil || result.ETag != "uploaded" {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}

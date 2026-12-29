@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 )
 
@@ -52,7 +52,7 @@ func TestRangeChecksWireResponse(t *testing.T) {
 			}))
 			defer server.Close()
 			c := testClient(t, Config{S3URL: server.URL})
-			obj, err := c.OpenRange(context.Background(), consoleapi.ObjectRef{Bucket: "bucket", Key: "中文.txt", VersionID: "null"}, consoleapi.ObjectInfo{Modified: time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), Size: 10, ETag: "etag"}, 2, 4)
+			obj, err := c.OpenRange(context.Background(), api.ObjectRef{Bucket: "bucket", Key: "中文.txt", VersionID: "null"}, api.ObjectInfo{Modified: time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC), Size: 10, ETag: "etag"}, 2, 4)
 			if (err == nil) != tc.ok {
 				t.Fatalf("error=%v", err)
 			}
@@ -140,7 +140,7 @@ func TestRangePinsObservedCurrentVersion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ref := consoleapi.ObjectRef{Bucket: "bucket", Key: "key", VersionID: tc.requested}
+			ref := api.ObjectRef{Bucket: "bucket", Key: "key", VersionID: tc.requested}
 			metadata, err := c.StatReference(context.Background(), ref)
 			if err != nil {
 				t.Fatal(err)
@@ -156,7 +156,7 @@ func TestRangePinsObservedCurrentVersion(t *testing.T) {
 					t.Fatalf("data=%q error=%v", data, readErr)
 				}
 			} else {
-				var apiErr *consoleapi.Error
+				var apiErr *api.Error
 				if !errors.As(err, &apiErr) || apiErr.Code != "object_changed" || object.Body != nil {
 					t.Fatalf("object=%+v error=%v", object, err)
 				}
@@ -219,7 +219,7 @@ func TestFullRangeFallbackPinsObservedVersion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ref := consoleapi.ObjectRef{Bucket: "bucket", Key: "key", VersionID: tc.requested}
+			ref := api.ObjectRef{Bucket: "bucket", Key: "key", VersionID: tc.requested}
 			metadata, err := c.StatReference(context.Background(), ref)
 			if err != nil {
 				t.Fatal(err)
@@ -235,7 +235,7 @@ func TestFullRangeFallbackPinsObservedVersion(t *testing.T) {
 					t.Fatalf("data=%q error=%v", data, readErr)
 				}
 			} else {
-				var apiErr *consoleapi.Error
+				var apiErr *api.Error
 				if !errors.As(err, &apiErr) || apiErr.Code != "object_changed" || object.Body != nil {
 					t.Fatalf("object=%+v error=%v", object, err)
 				}
@@ -267,7 +267,7 @@ func TestPinnedFullGETPreservesOpaqueEntityTags(t *testing.T) {
 			}))
 			defer server.Close()
 			c := testClient(t, Config{S3URL: server.URL})
-			ref := consoleapi.ObjectRef{Bucket: "bucket", Key: "key"}
+			ref := api.ObjectRef{Bucket: "bucket", Key: "key"}
 			metadata, err := c.StatReference(context.Background(), ref)
 			if err != nil {
 				t.Fatal(err)
@@ -314,16 +314,16 @@ func TestRangeRejectsUnversionedModificationRace(t *testing.T) {
 			if setupErr != nil {
 				t.Fatal(setupErr)
 			}
-			expected := consoleapi.ObjectInfo{Size: 10, ETag: "etag", Modified: time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)}
-			ref := consoleapi.ObjectRef{Bucket: "bucket", Key: "key"}
-			var object consoleapi.Object
+			expected := api.ObjectInfo{Size: 10, ETag: "etag", Modified: time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)}
+			ref := api.ObjectRef{Bucket: "bucket", Key: "key"}
+			var object api.Object
 			var err error
 			if full {
 				object, err = c.OpenRangeFull(context.Background(), ref, expected)
 			} else {
 				object, err = c.OpenRange(context.Background(), ref, expected, 2, 4)
 			}
-			var apiErr *consoleapi.Error
+			var apiErr *api.Error
 			if !errors.As(err, &apiErr) || apiErr.Code != "object_changed" || object.Body != nil || !closed.Load() {
 				t.Fatalf("err=%v body=%v closed=%v", err, object.Body, closed.Load())
 			}

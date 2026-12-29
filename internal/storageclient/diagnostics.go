@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
@@ -17,12 +17,12 @@ import (
 
 const maxDiagnosticsReply = 1 << 20
 
-var _ consoleapi.DiagnosticsBackend = (*Client)(nil)
+var _ api.DiagnosticsBackend = (*Client)(nil)
 
 // ServerDiagnostics reads one bounded snapshot. It neither retries nor exposes
 // the full admin response; denied users never fall back to another identity.
-func (c *Client) ServerDiagnostics(ctx context.Context) (consoleapi.ServerDiagnostics, error) {
-	result := consoleapi.ServerDiagnostics{Nodes: []consoleapi.DiagnosticNode{}}
+func (c *Client) ServerDiagnostics(ctx context.Context) (api.ServerDiagnostics, error) {
+	result := api.ServerDiagnostics{Nodes: []api.DiagnosticNode{}}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	credential, err := c.selectedCredentials(ctx)
@@ -30,7 +30,7 @@ func (c *Client) ServerDiagnostics(ctx context.Context) (consoleapi.ServerDiagno
 		return result, err
 	}
 	if credential.SignerType != credentials.SignatureV4 {
-		return result, &consoleapi.Error{Status: 501, Code: "diagnostics_unsupported", Message: "Diagnostics require signature V4."}
+		return result, &api.Error{Status: 501, Code: "diagnostics_unsupported", Message: "Diagnostics require signature V4."}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.adminEndpoint+"/openstor/admin/v3/info", nil)
 	if err != nil {
@@ -47,7 +47,7 @@ func (c *Client) ServerDiagnostics(ctx context.Context) (consoleapi.ServerDiagno
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return result, &consoleapi.Error{Status: 403, Code: "diagnostics_denied", Message: "This identity cannot read server diagnostics."}
+		return result, &api.Error{Status: 403, Code: "diagnostics_denied", Message: "This identity cannot read server diagnostics."}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return result, diagnosticsUnavailable()
@@ -75,39 +75,39 @@ func (c *Client) ServerDiagnostics(ctx context.Context) (consoleapi.ServerDiagno
 	}
 	for _, node := range reply.Servers {
 		if node == nil || node.State == nil || node.MemStats == nil || node.MemStats.HeapAlloc == nil {
-			return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+			return api.ServerDiagnostics{}, diagnosticsUnavailable()
 		}
 		if *node.State != "online" && *node.State != "offline" && *node.State != "initializing" {
-			return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+			return api.ServerDiagnostics{}, diagnosticsUnavailable()
 		}
 		// The SDK omits zero uptime and empty drives. Offline peers additionally
 		// omit version. MemStats and HeapAlloc are always serialized, even zero.
 		var version *string
 		if len(node.Version) != 0 && (json.Unmarshal(node.Version, &version) != nil || version == nil) {
-			return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+			return api.ServerDiagnostics{}, diagnosticsUnavailable()
 		}
 		if *node.State != "offline" && (version == nil || *version == "") {
-			return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+			return api.ServerDiagnostics{}, diagnosticsUnavailable()
 		}
 		var uptime *int64
 		if len(node.Uptime) != 0 && (json.Unmarshal(node.Uptime, &uptime) != nil || uptime == nil || *uptime < 0) {
-			return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+			return api.ServerDiagnostics{}, diagnosticsUnavailable()
 		}
 		var drives []*struct{}
 		if len(node.Drives) != 0 {
 			if json.Unmarshal(node.Drives, &drives) != nil || drives == nil {
-				return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+				return api.ServerDiagnostics{}, diagnosticsUnavailable()
 			}
 			for _, drive := range drives {
 				if drive == nil {
-					return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+					return api.ServerDiagnostics{}, diagnosticsUnavailable()
 				}
 			}
 		}
-		entry := consoleapi.DiagnosticNode{State: *node.State, HeapBytes: *node.MemStats.HeapAlloc, Drives: len(drives)}
+		entry := api.DiagnosticNode{State: *node.State, HeapBytes: *node.MemStats.HeapAlloc, Drives: len(drives)}
 		if version != nil {
 			if len(*version) > 256 {
-				return consoleapi.ServerDiagnostics{}, diagnosticsUnavailable()
+				return api.ServerDiagnostics{}, diagnosticsUnavailable()
 			}
 			entry.Version = *version
 		}
@@ -119,6 +119,6 @@ func (c *Client) ServerDiagnostics(ctx context.Context) (consoleapi.ServerDiagno
 	return result, nil
 }
 
-func diagnosticsUnavailable() *consoleapi.Error {
-	return &consoleapi.Error{Status: 502, Code: "diagnostics_unavailable", Message: "Server diagnostics are unavailable."}
+func diagnosticsUnavailable() *api.Error {
+	return &api.Error{Status: 502, Code: "diagnostics_unavailable", Message: "Server diagnostics are unavailable."}
 }

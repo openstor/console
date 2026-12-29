@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 func TestGroupMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T) {
 	for _, scenario := range []string{"confirmed", "conflict", "unknown", "changed-impact", "wrong-state", "missing-capability"} {
 		t.Run(scenario, func(t *testing.T) {
 			var writes atomic.Int32
-			relation := consoleapi.IAMRelationships{Kind: "group", Target: "team", State: "known", CoupledGroups: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"member", "child"}}
+			relation := api.IAMRelationships{Kind: "group", Target: "team", State: "known", CoupledGroups: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{"member", "child"}}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				writes.Add(1)
 				if r.Method != "PUT" || r.URL.Path != "/openstor/admin/v3/iam-relationship-groups" || r.URL.Query().Get("kind") != "group" || r.URL.Query().Get("target") != "team" {
@@ -49,7 +49,7 @@ func TestGroupMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T)
 				}
 				impact := relation
 				impact.Revision = strings.Repeat("b", 64)
-				group := consoleapi.IAMGroup{Name: "team", Status: "disabled", Members: []string{"member"}, Policies: []string{}}
+				group := api.IAMGroup{Name: "team", Status: "disabled", Members: []string{"member"}, Policies: []string{}}
 				switch scenario {
 				case "changed-impact":
 					impact.AffectedAccessKeys = []string{"member"}
@@ -60,7 +60,7 @@ func TestGroupMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T)
 				}
 				w.Header().Set("X-OpenStor-IAM-Relationships", "v1")
 				w.Header().Set("X-OpenStor-IAM-Impact-Revision", impact.Revision)
-				json.NewEncoder(w).Encode(consoleapi.IAMGroupMutationResult{Outcome: "confirmed", Group: group, Impact: impact})
+				json.NewEncoder(w).Encode(api.IAMGroupMutationResult{Outcome: "confirmed", Group: group, Impact: impact})
 			}))
 			defer server.Close()
 			client, err := New(Config{S3URL: server.URL, AdminURL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret, API: "S3v4", Path: "on"})
@@ -69,7 +69,7 @@ func TestGroupMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T)
 			}
 			defer client.Close()
 			relation.StorageTarget = server.URL + "\x00" + server.URL
-			result, err := client.IAMMutateRelationshipGroup(context.Background(), consoleapi.IAMActionRequest{Action: "group.disable", Group: "team", ConfirmTarget: "team"}, relation)
+			result, err := client.IAMMutateRelationshipGroup(context.Background(), api.IAMActionRequest{Action: "group.disable", Group: "team", ConfirmTarget: "team"}, relation)
 			if writes.Load() != 1 {
 				t.Fatal("mutation replayed", writes.Load())
 			}
@@ -79,7 +79,7 @@ func TestGroupMutationSingleDispatchSignedConditionsAndExactImpact(t *testing.T)
 				}
 				return
 			}
-			var failure *consoleapi.Error
+			var failure *api.Error
 			if !errors.As(err, &failure) {
 				t.Fatal("expected typed rejection", err)
 			}
@@ -103,10 +103,10 @@ func TestGroupMutationRefusesUnsupportedOrStaleWithoutDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	base := consoleapi.IAMRelationships{Kind: "group", Target: "team", State: "known", CoupledGroups: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{}, StorageTarget: server.URL + "\x00" + server.URL}
+	base := api.IAMRelationships{Kind: "group", Target: "team", State: "known", CoupledGroups: true, Revision: strings.Repeat("a", 64), ExpiresAt: time.Now().Add(20 * time.Second), AffectedAccessKeys: []string{}, StorageTarget: server.URL + "\x00" + server.URL}
 	for _, scenario := range []string{"create", "missing-capability", "expired", "wrong-target", "nil-impact"} {
 		relation := base
-		args := consoleapi.IAMActionRequest{Action: "group.disable", Group: "team", ConfirmTarget: "team"}
+		args := api.IAMActionRequest{Action: "group.disable", Group: "team", ConfirmTarget: "team"}
 		switch scenario {
 		case "create":
 			args.Action = "group.create"

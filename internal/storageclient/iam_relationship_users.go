@@ -9,22 +9,22 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/credentials"
 	"github.com/openstor/openstor-sdk/v8/pkg/signer"
 )
 
-var _ consoleapi.IAMRelationshipUsersBackend = (*Client)(nil)
+var _ api.IAMRelationshipUsersBackend = (*Client)(nil)
 
-func validConditionalUserAction(args consoleapi.IAMActionRequest) bool {
+func validConditionalUserAction(args api.IAMActionRequest) bool {
 	switch args.Action {
 	case "user.enable", "user.disable", "user.delete":
-		return consoleapi.ValidIAMAction(args)
+		return api.ValidIAMAction(args)
 	}
 	return false
 }
-func (c *Client) IAMMutateRelationshipUser(ctx context.Context, args consoleapi.IAMActionRequest, relation consoleapi.IAMRelationships) (consoleapi.IAMUserMutationResult, error) {
-	var result consoleapi.IAMUserMutationResult
+func (c *Client) IAMMutateRelationshipUser(ctx context.Context, args api.IAMActionRequest, relation api.IAMRelationships) (api.IAMUserMutationResult, error) {
+	var result api.IAMUserMutationResult
 	scheme := "http://"
 	if c.s3Options.Secure {
 		scheme = "https://"

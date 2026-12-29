@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/openstor/dashboard/internal/console"
+	"github.com/openstor/dashboard/internal/server"
 	"github.com/openstor/dashboard/internal/storageclient"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 )
@@ -85,24 +85,24 @@ func nativeClientConfig(opts options) (storageclient.Config, error) {
 	return cfg, nil
 }
 
-func nativeAuthenticator(target storageclient.Config) func(context.Context, console.NativeCredentials) (console.NativeConnection, error) {
+func nativeAuthenticator(target storageclient.Config) func(context.Context, server.NativeCredentials) (server.NativeConnection, error) {
 	// This configuration has no startup identity. Every client uses only the
 	// submitted user's immutable credentials and the administrator's fixed target.
 	target.AccessKey, target.SecretKey, target.SessionToken = "", "", ""
-	return func(ctx context.Context, credentials console.NativeCredentials) (console.NativeConnection, error) {
+	return func(ctx context.Context, credentials server.NativeCredentials) (server.NativeConnection, error) {
 		cfg := target
 		cfg.AccessKey, cfg.SecretKey = credentials.AccessKey, credentials.SecretKey
 		client, err := storageclient.New(cfg)
 		cfg.SecretKey, credentials.SecretKey = "", ""
 		if err != nil {
-			return console.NativeConnection{}, err
+			return server.NativeConnection{}, err
 		}
 		if err := client.AuthenticateNative(ctx); err != nil {
 			client.Close()
-			return console.NativeConnection{}, err
+			return server.NativeConnection{}, err
 		}
 		identity := fmt.Sprintf("%x", sha256.Sum256([]byte(target.S3URL+"\x00"+target.AdminURL+"\x00native\x00"+credentials.AccessKey)))
-		return console.NativeConnection{Verify: client.AuthenticateNative, Backend: client, Cleanup: client.Close, Identity: identity}, nil
+		return server.NativeConnection{Verify: client.AuthenticateNative, Backend: client, Cleanup: client.Close, Identity: identity}, nil
 	}
 }
 
@@ -115,7 +115,7 @@ func runNative(ctx context.Context, opts options, output io.Writer) error {
 	if err != nil {
 		return errors.New("cannot load browser TLS certificate and key")
 	}
-	handler, err := console.New(console.Config{NativeLogin: nativeAuthenticator(cfg), Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: 30 * time.Minute, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
+	handler, err := server.New(server.Config{NativeLogin: nativeAuthenticator(cfg), Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: 30 * time.Minute, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
 	if err != nil {
 		return errors.New("cannot initialize native HTTPS console")
 	}

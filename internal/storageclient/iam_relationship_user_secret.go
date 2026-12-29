@@ -7,13 +7,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
-var _ consoleapi.IAMRelationshipSecretsBackend = (*Client)(nil)
+var _ api.IAMRelationshipSecretsBackend = (*Client)(nil)
 
-func (c *Client) IAMRotateRelationshipUserSecret(ctx context.Context, binding consoleapi.IAMBindings, relation consoleapi.IAMRelationships, secret string) (consoleapi.IAMRelationshipMutationResult, error) {
-	var result consoleapi.IAMRelationshipMutationResult
+func (c *Client) IAMRotateRelationshipUserSecret(ctx context.Context, binding api.IAMBindings, relation api.IAMRelationships, secret string) (api.IAMRelationshipMutationResult, error) {
+	var result api.IAMRelationshipMutationResult
 	if !relation.CoupledUserSecret || binding.Kind != "user" || binding.Policies == nil {
 		return result, iamRelationshipsUnknown()
 	}

@@ -5,7 +5,7 @@ package storageclient
 import (
 	"context"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 )
 
 // AuthenticateNative requires the signed v1 self-credentials endpoint to
@@ -17,10 +17,10 @@ func (c *Client) AuthenticateNative(ctx context.Context) error {
 		return err
 	}
 	if account.Kind == "unknown" || account.Status == "unknown" {
-		return &consoleapi.Error{Status: 503, Code: "native_auth_unsupported", Message: "The storage server must support native identity verification."}
+		return &api.Error{Status: 503, Code: "native_auth_unsupported", Message: "The storage server must support native identity verification."}
 	}
 	if account.Kind != "iam" || account.Status != "enabled" {
-		return &consoleapi.Error{Status: 401, Code: "AccessDenied", Message: "Sign in with an enabled native IAM user."}
+		return &api.Error{Status: 401, Code: "AccessDenied", Message: "Sign in with an enabled native IAM user."}
 	}
 	return nil
 }

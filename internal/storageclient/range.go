@@ -7,33 +7,33 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	minio "github.com/openstor/openstor-sdk/v8"
 )
 
 // OpenRange opens a closed byte interval against metadata obtained using this
 // same identity. Both the version and ETag remain pinned across HEAD and GET.
 // A server ignoring Range is rejected before any bytes reach the browser.
-func (c *Client) OpenRange(ctx context.Context, ref consoleapi.ObjectRef, expected consoleapi.ObjectInfo, start, end int64) (consoleapi.Object, error) {
+func (c *Client) OpenRange(ctx context.Context, ref api.ObjectRef, expected api.ObjectInfo, start, end int64) (api.Object, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Object{}, err
+		return api.Object{}, err
 	}
 	if !validReference(ref) || !validETag(expected.ETag) || start < 0 || end < start || end >= expected.Size {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	opts := minio.GetObjectOptions{VersionID: ref.VersionID}
 	if err := opts.SetMatchETag(expected.ETag); err != nil {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	if err := opts.SetRange(start, end); err != nil {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	body, info, headers, err := (minio.Core{Client: c.s3}).GetObject(ctx, ref.Bucket, ref.Key, opts)
-	reject := func(err error) (consoleapi.Object, error) {
+	reject := func(err error) (api.Object, error) {
 		if body != nil {
 			_ = body.Close()
 		}
-		return consoleapi.Object{}, err
+		return api.Object{}, err
 	}
 	if err != nil {
 		return reject(featureReadError(err))
@@ -46,9 +46,9 @@ func (c *Client) OpenRange(ctx context.Context, ref consoleapi.ObjectRef, expect
 	}
 	length := end - start + 1
 	if !matchesContentRange(headers.Get("Content-Range"), start, end, expected.Size) || info.Size != length {
-		return reject(&consoleapi.Error{Status: http.StatusBadGateway, Code: "range_unsupported", Message: "The storage server did not honor the requested byte range."})
+		return reject(&api.Error{Status: http.StatusBadGateway, Code: "range_unsupported", Message: "The storage server did not honor the requested byte range."})
 	}
-	return consoleapi.Object{Body: body, Size: length, ContentType: info.ContentType, Modified: info.LastModified, ETag: info.ETag}, nil
+	return api.Object{Body: body, Size: length, ContentType: info.ContentType, Modified: info.LastModified, ETag: info.ETag}, nil
 }
 
 // Unlike a requested empty VersionID (which selects the current object), an
@@ -68,23 +68,23 @@ func sameRangeVersion(expected, actual string) bool {
 // become a historical-version request merely because HEAD observed a version.
 // Both full conditional GET and If-Range fallback therefore retain GetObject
 // authorization while rejecting races in the returned metadata.
-func (c *Client) OpenRangeFull(ctx context.Context, ref consoleapi.ObjectRef, expected consoleapi.ObjectInfo) (consoleapi.Object, error) {
+func (c *Client) OpenRangeFull(ctx context.Context, ref api.ObjectRef, expected api.ObjectInfo) (api.Object, error) {
 	if err := c.ready(ctx); err != nil {
-		return consoleapi.Object{}, err
+		return api.Object{}, err
 	}
 	if !validReference(ref) || !validETag(expected.ETag) || expected.Size < 0 {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	opts := minio.GetObjectOptions{VersionID: ref.VersionID}
 	if err := opts.SetMatchETag(expected.ETag); err != nil {
-		return consoleapi.Object{}, invalidRequest()
+		return api.Object{}, invalidRequest()
 	}
 	body, info, headers, err := (minio.Core{Client: c.s3}).GetObject(ctx, ref.Bucket, ref.Key, opts)
-	reject := func(err error) (consoleapi.Object, error) {
+	reject := func(err error) (api.Object, error) {
 		if body != nil {
 			_ = body.Close()
 		}
-		return consoleapi.Object{}, err
+		return api.Object{}, err
 	}
 	if err != nil {
 		return reject(featureReadError(err))
@@ -95,7 +95,7 @@ func (c *Client) OpenRangeFull(ctx context.Context, ref consoleapi.ObjectRef, ex
 	if body == nil || info.ETag != expected.ETag || info.Size != expected.Size || !versionMatches(ref.VersionID, info.VersionID) || !sameRangeVersion(expected.VersionID, info.VersionID) || !expected.Modified.Equal(info.LastModified) || headers.Get("X-Amz-Delete-Marker") == "true" || headers.Get("Content-Range") != "" {
 		return reject(referenceChanged())
 	}
-	return consoleapi.Object{Body: body, Size: info.Size, ETag: info.ETag, ContentType: info.ContentType, Modified: info.LastModified}, nil
+	return api.Object{Body: body, Size: info.Size, ETag: info.ETag, ContentType: info.ContentType, Modified: info.LastModified}, nil
 }
 
 // matchesContentRange compares the parsed byte interval, allowing equivalent

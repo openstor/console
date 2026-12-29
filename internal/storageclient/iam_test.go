@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/openstor/dashboard/internal/consoleapi"
+	"github.com/openstor/dashboard/internal/api"
 	"github.com/openstor/openstor-sdk/v8/pkg/admin"
 	"github.com/openstor/openstor-sdk/v8/pkg/auth"
 )
@@ -123,7 +123,7 @@ func TestIAMSecretRotationSendsOnlyEncryptedSecret(t *testing.T) {
 	}))
 	defer server.Close()
 	c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-	result, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "user.rotate", User: "alice", SecretKey: "replacement-secret", ConfirmTarget: "alice"})
+	result, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "user.rotate", User: "alice", SecretKey: "replacement-secret", ConfirmTarget: "alice"})
 	if err != nil || writes.Load() != 1 || result.RestartRequired || result.Credentials != nil {
 		t.Fatalf("mutation %v %v", result, err)
 	}
@@ -180,7 +180,7 @@ func TestIAMRejectsRootNonemptyTargetsAndUnsafeBindingsBeforeWrite(t *testing.T)
 			}))
 			defer server.Close()
 			c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-			args := consoleapi.IAMActionRequest{Action: test.action, User: test.target, ConfirmTarget: test.target}
+			args := api.IAMActionRequest{Action: test.action, User: test.target, ConfirmTarget: test.target}
 			if test.action == "user.policies" {
 				args.Policies = []string{"readonly"}
 				args.Revision = strings.Repeat("a", 64)
@@ -228,7 +228,7 @@ func TestIAMLostAndMalformedAcknowledgementsNeverRetryOrLeakSecrets(t *testing.T
 			c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
 			// Keep the normal metadata deadline: this test checks acknowledgement
 			// handling, not latency, and IAM encryption is slower under -race.
-			_, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "user.rotate", User: "alice", SecretKey: "supplied-secret-unsafe", ConfirmTarget: "alice"})
+			_, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "user.rotate", User: "alice", SecretKey: "supplied-secret-unsafe", ConfirmTarget: "alice"})
 			if status == 403 {
 				assertAPIError(t, err, 403, "AccessDenied")
 			} else {
@@ -315,7 +315,7 @@ func TestIAMCreationRequiresNativeCapabilityAndNeverUpserts(t *testing.T) {
 				}))
 				defer server.Close()
 				c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-				args := consoleapi.IAMActionRequest{Action: kind + ".create", ConfirmTarget: "new-target"}
+				args := api.IAMActionRequest{Action: kind + ".create", ConfirmTarget: "new-target"}
 				if kind == "user" {
 					args.User = "new-target"
 				} else {
@@ -398,7 +398,7 @@ func TestIAMBindingWritesSignLoadedRevisionAndRejectStaleDrafts(t *testing.T) {
 			}))
 			defer server.Close()
 			c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-			_, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "user.policies", User: "alice", ConfirmTarget: "alice", Policies: []string{"readwrite"}, Revision: revision})
+			_, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "user.policies", User: "alice", ConfirmTarget: "alice", Policies: []string{"readwrite"}, Revision: revision})
 			if mode == "success" {
 				if err != nil || writes.Load() != 1 {
 					t.Fatalf("CAS %v writes%d", err, writes.Load())
@@ -485,7 +485,7 @@ func TestIAMServiceAccountSDKPayloadsAndSecretDisclosure(t *testing.T) {
 			}))
 			defer server.Close()
 			c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-			args := consoleapi.IAMActionRequest{Action: "service-account." + action, AccessKey: "service-key", ConfirmTarget: "service-key"}
+			args := api.IAMActionRequest{Action: "service-account." + action, AccessKey: "service-key", ConfirmTarget: "service-key"}
 			if strings.HasPrefix(action, "create-") {
 				args.Action = "service-account.create"
 				args.User = "alice"
@@ -539,7 +539,7 @@ func TestIAMSecretRotationRequiresServerSecretOnlyCapability(t *testing.T) {
 	}))
 	defer server.Close()
 	c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-	_, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "user.rotate", User: "alice", SecretKey: "replacement-secret", ConfirmTarget: "alice"})
+	_, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "user.rotate", User: "alice", SecretKey: "replacement-secret", ConfirmTarget: "alice"})
 	assertAPIError(t, err, 501, "iam_secret_unsupported")
 	if writes.Load() != 0 {
 		t.Fatal("legacy server received unsafe user upsert for rotation")
@@ -551,7 +551,7 @@ func TestIAMServiceAccountSuppliedSecretRequiresExplicitAccessKey(t *testing.T) 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); w.WriteHeader(500) }))
 	defer server.Close()
 	c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-	_, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "service-account.create", User: "alice", SecretKey: "supplied-service-secret", ConfirmTarget: "alice"})
+	_, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "service-account.create", User: "alice", SecretKey: "supplied-service-secret", ConfirmTarget: "alice"})
 	assertAPIError(t, err, 400, "InvalidRequest")
 	if requests.Load() != 0 {
 		t.Fatal("partial credential input reached storage server")
@@ -580,7 +580,7 @@ func TestIAMBindingsRejectTemporaryExternalAndUnknownIdentitiesBeforeWrite(t *te
 			}))
 			defer server.Close()
 			c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-			_, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "user.policies", User: "alice", ConfirmTarget: "alice", Policies: []string{"readonly"}, Revision: revision})
+			_, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "user.policies", User: "alice", ConfirmTarget: "alice", Policies: []string{"readonly"}, Revision: revision})
 			assertAPIError(t, err, 501, "iam_unsupported")
 			if writes.Load() != 0 {
 				t.Fatal("unsupported identity reached conditional binding mutation")
@@ -656,7 +656,7 @@ func TestIAMUserDeleteRequiresAuthoritativeMembershipPermissionBeforeDispatch(t 
 	}))
 	defer server.Close()
 	c := testClient(t, Config{S3URL: server.URL, AccessKey: "selected-access", SecretKey: iamTestSecret})
-	_, err := c.IAMAction(context.Background(), consoleapi.IAMActionRequest{Action: "user.delete", User: "alice", ConfirmTarget: "alice"})
+	_, err := c.IAMAction(context.Background(), api.IAMActionRequest{Action: "user.delete", User: "alice", ConfirmTarget: "alice"})
 	assertAPIError(t, err, 403, "AccessDenied")
 	if writes.Load() != 0 {
 		t.Fatal("user deleted without authoritative membership permission")

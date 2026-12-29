@@ -63,8 +63,8 @@ func TestOIDCTransportRejectsOtherOrigins(t *testing.T) {
 }
 
 func TestOIDCCallbackRootURL(t *testing.T) {
-	for _, root := range []string{"https://console.example", "https://console.example/"} {
-		if got := oidcCallbackURL(root); got != "https://console.example/api/oidc/callback" {
+	for _, root := range []string{"https://server.example", "https://server.example/"} {
+		if got := oidcCallbackURL(root); got != "https://server.example/api/oidc/callback" {
 			t.Fatal("incorrect callback root")
 		}
 	}
@@ -93,7 +93,7 @@ func TestOIDCDataDirectoryDefault(t *testing.T) {
 }
 
 func TestOIDCFixedEndpointsAcceptPreferenceConfigDirectory(t *testing.T) {
-	opts := options{authMode: "oidc", configDir: "custom", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://console.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
+	opts := options{authMode: "oidc", configDir: "custom", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
 	cfg, err := oidcClientConfig(opts)
 	if err != nil || cfg.S3URL != opts.s3URL || cfg.AccessKey != "" || cfg.SecretKey != "" {
 		t.Fatalf("OIDC fixed endpoints rejected preference directory: %v", err)
@@ -130,7 +130,7 @@ func TestOIDCOriginEquivalentSpellings(t *testing.T) {
 
 func TestOIDCRejectsIssuerAsEitherStorageEndpoint(t *testing.T) {
 	for _, endpoint := range []string{"s3", "admin"} {
-		opts := options{authMode: "oidc", dataDir: t.TempDir(), sessionTTL: time.Minute, oidcIssuer: "https://IDP.example:443", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://console.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
+		opts := options{authMode: "oidc", dataDir: t.TempDir(), sessionTTL: time.Minute, oidcIssuer: "https://IDP.example:443", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
 		if endpoint == "s3" {
 			opts.s3URL = "https://idp.example"
 		} else {
