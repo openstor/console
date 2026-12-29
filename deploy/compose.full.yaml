@@ -1,0 +1,109 @@
+name: openstor-quickstart
+
+services:
+  certs-init:
+    image: docker.io/library/alpine:3.22
+    entrypoint: ["/bin/sh", "/scripts/certs-init.sh"]
+    environment:
+      OPENSTOR_ROOT_USER: "${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER in .env}"
+      OPENSTOR_ROOT_PASSWORD: "${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD in .env}"
+      DASHBOARD_IAM_USER: "${DASHBOARD_IAM_USER:?Set DASHBOARD_IAM_USER in .env}"
+      DASHBOARD_IAM_SECRET: "${DASHBOARD_IAM_SECRET:?Set DASHBOARD_IAM_SECRET in .env}"
+    volumes:
+      - certs:/certs
+      - ./scripts:/scripts:ro
+    restart: "no"
+
+  openstor:
+    image: ghcr.io/openstor/openstor:latest
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+    environment:
+      OPENSTOR_ROOT_USER: "${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER in .env}"
+      OPENSTOR_ROOT_PASSWORD: "${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD in .env}"
+    command:
+      - server
+      - --address
+      - ":9444"
+      - --admin-address
+      - ":9445"
+      - --certs-dir
+      - /certs/server
+      - /data
+    volumes:
+      - openstor-data:/data
+      - certs:/certs:ro
+    ports:
+      - "127.0.0.1:9444:9444"
+      - "127.0.0.1:9445:9445"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/certs/ca.crt", "https://127.0.0.1:9444/openstor/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  iam-init:
+    image: ghcr.io/openstor/openstor-cli:latest
+    entrypoint: ["/bin/sh", "/scripts/iam-init.sh"]
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+      openstor:
+        condition: service_healthy
+    environment:
+      OPENSTOR_ROOT_USER: "${OPENSTOR_ROOT_USER:?Set OPENSTOR_ROOT_USER in .env}"
+      OPENSTOR_ROOT_PASSWORD: "${OPENSTOR_ROOT_PASSWORD:?Set OPENSTOR_ROOT_PASSWORD in .env}"
+      DASHBOARD_IAM_USER: "${DASHBOARD_IAM_USER:?Set DASHBOARD_IAM_USER in .env}"
+      DASHBOARD_IAM_SECRET: "${DASHBOARD_IAM_SECRET:?Set DASHBOARD_IAM_SECRET in .env}"
+      DASHBOARD_IAM_POLICY: "${DASHBOARD_IAM_POLICY:-dashboard-full-access}"
+    volumes:
+      - certs:/certs:ro
+      - ./scripts:/scripts:ro
+    restart: "no"
+
+  dashboard:
+    image: ghcr.io/openstor/dashboard:latest
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+      openstor:
+        condition: service_healthy
+      iam-init:
+        condition: service_completed_successfully
+    command:
+      - --auth-mode
+      - native
+      - --s3-url
+      - https://openstor:9444
+      - --s3-ca
+      - /certs/ca.crt
+      - --admin-url
+      - https://openstor:9445
+      - --admin-ca
+      - /certs/ca.crt
+      - --public-url
+      - https://localhost:9443
+      - --address
+      - 0.0.0.0:9443
+      - --tls-cert
+      - /certs/dashboard/tls.crt
+      - --tls-key
+      - /certs/dashboard/tls.key
+      - --data-dir
+      - /data
+      - --allow-writes
+      - --allow-sharing
+      - --share-url
+      - https://localhost:9444
+    volumes:
+      - dashboard-data:/data
+      - certs:/certs:ro
+    ports:
+      - "127.0.0.1:9443:9443"
+
+volumes:
+  certs:
+  openstor-data:
+  dashboard-data:
