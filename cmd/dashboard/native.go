@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -23,8 +22,15 @@ func nativeClientConfig(opts options) (storageclient.Config, error) {
 	if opts.allowSharing && opts.shareURL == "" {
 		return cfg, errors.New("native sharing requires an explicit HTTPS --share-url")
 	}
-	if opts.tlsCert == "" || opts.tlsKey == "" {
-		return cfg, errors.New("native login requires --tls-cert and --tls-key")
+	trustedProxies, err := server.ParseTrustedProxies(opts.trustedProxy)
+	if err != nil {
+		return cfg, err
+	}
+	if (opts.tlsCert == "") != (opts.tlsKey == "") {
+		return cfg, errors.New("browser TLS requires both --tls-cert and --tls-key")
+	}
+	if len(trustedProxies) == 0 && (opts.tlsCert == "" || opts.tlsKey == "") {
+		return cfg, errors.New("dashboard login requires --tls-cert and --tls-key unless --trusted-proxy is configured")
 	}
 	public, err := admin.ValidateAdminEndpoint(opts.publicURL)
 	if err != nil || public.Scheme != "https" {
@@ -103,30 +109,33 @@ func runNative(ctx context.Context, opts options, output io.Writer) error {
 	if err != nil {
 		return err
 	}
+	trustedProxies, err := server.ParseTrustedProxies(opts.trustedProxy)
+	if err != nil {
+		return err
+	}
 	dataDir, err := prepareDataDir(opts.dataDir)
 	if err != nil {
 		return err
 	}
-	certificate, err := tls.LoadX509KeyPair(opts.tlsCert, opts.tlsKey)
-	if err != nil {
-		return errors.New("cannot load browser TLS certificate and key")
-	}
-	handler, err := server.New(server.Config{NativeLogin: nativeAuthenticator(cfg), Alias: "storage", BaseURL: opts.publicURL, DataDir: dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
+	handler, err := server.New(server.Config{NativeLogin: nativeAuthenticator(cfg), Alias: "storage", BaseURL: opts.publicURL, DataDir: dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir, TrustedProxies: trustedProxies})
 	if err != nil {
 		return errors.New("cannot initialize native HTTPS dashboard")
 	}
 	defer handler.Close()
+	browser, tlsEnabled, err := newBrowserServer(handler, opts.tlsCert, opts.tlsKey)
+	if err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", opts.address)
 	if err != nil {
 		return errors.New("cannot listen on the requested address")
 	}
 	defer listener.Close()
-	server := &http.Server{Handler: handler, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10}
 	if _, err := fmt.Fprintf(output, "OpenStor Dashboard (native IAM login)\nURL: %s\nSessions expire after %s. Each browser signs in with its own IAM access key and secret.\n", opts.publicURL, opts.sessionTTL); err != nil {
 		return errors.New("cannot print dashboard startup information")
 	}
 	serveError := make(chan error, 1)
-	go func() { serveError <- server.ServeTLS(listener, "", "") }()
+	go func() { serveError <- serveBrowser(listener, browser, tlsEnabled) }()
 	var listenerError error
 	select {
 	case err := <-serveError:
@@ -137,10 +146,10 @@ func runNative(ctx context.Context, opts options, output io.Writer) error {
 	}
 	_ = handler.Close()
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
-	shutdownError := server.Shutdown(shutdownCtx)
+	shutdownError := browser.Shutdown(shutdownCtx)
 	cancelShutdown()
 	if shutdownError != nil {
-		_ = server.Close()
+		_ = browser.Close()
 		shutdownError = errors.New("native dashboard HTTP shutdown exceeded five seconds")
 	}
 	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), 5*time.Second)

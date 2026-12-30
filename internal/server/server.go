@@ -15,6 +15,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -63,6 +64,7 @@ type Config struct {
 	AllowSharing   bool
 	MaxArchiveSize int64
 	ArchiveDir     string
+	TrustedProxies []netip.Prefix
 }
 
 // sessionRuntime is selected at sign-in and never replaced for an active session.
@@ -136,6 +138,7 @@ type Server struct {
 	archiveDir         string
 	archives           map[string]*archiveTask
 	archiveSlots       chan struct{}
+	trustedProxies     []netip.Prefix
 }
 
 func New(cfg Config) (*Server, error) {
@@ -182,6 +185,10 @@ func New(cfg Config) (*Server, error) {
 	if cfg.MaxArchiveSize < 1 || cfg.MaxArchiveSize > 5<<30 {
 		return nil, errors.New("dashboard archive limit must be between one byte and five GiB")
 	}
+	trustedProxies, err := normalizeTrustedPrefixes(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 	life, stopLife := context.WithCancel(context.Background())
 	return &Server{
 		oidc:               cfg.OIDC,
@@ -192,6 +199,7 @@ func New(cfg Config) (*Server, error) {
 		loginSlots: make(chan struct{}, 2), verificationSlots: make(chan struct{}, 8),
 		maxUploadSize: cfg.MaxUploadSize, jobs: make(map[string]*job), writeSlots: make(chan struct{}, 2), planSlots: make(chan struct{}, 2), life: life, stopLife: stopLife, streamIdle: 30 * time.Second,
 		allowSharing: cfg.AllowSharing, maxArchiveSize: cfg.MaxArchiveSize, archiveDir: cfg.ArchiveDir, archives: make(map[string]*archiveTask), archiveSlots: make(chan struct{}, 1),
+		trustedProxies: trustedProxies,
 	}, nil
 }
 
@@ -239,11 +247,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
-	if r.TLS == nil {
+	trustedProxy := s.isTrustedProxy(r.RemoteAddr)
+	if r.TLS == nil && (!trustedProxy || !hasValidForwardedProto(r.Header)) {
 		writeError(w, http.StatusBadRequest, "https_required", "Use the HTTPS dashboard URL.")
 		return
 	}
-	if r.Host != s.host || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != s.origin) || len(r.Header.Values("Origin")) > 1 {
+	effectiveHost := r.Host
+	if trustedProxy {
+		if values := r.Header.Values("X-Forwarded-Host"); len(values) > 0 {
+			if len(values) != 1 || strings.Contains(values[0], ",") || values[0] != s.host {
+				writeError(w, http.StatusForbidden, "invalid_origin", "Open the dashboard using its configured URL.")
+				return
+			}
+			effectiveHost = values[0]
+		}
+	}
+	if effectiveHost != s.host || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != s.origin) || len(r.Header.Values("Origin")) > 1 {
 		writeError(w, http.StatusForbidden, "invalid_origin", "Open the dashboard using its configured URL.")
 		return
 	}

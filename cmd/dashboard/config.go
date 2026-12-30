@@ -21,6 +21,7 @@ type options struct {
 	publicURL, address, s3CA, adminURL, adminCA      string
 	shareURL, archiveDir                             string
 	allowWrites, allowSharing                        bool
+	trustedProxy                                     string
 	maxUploadSize, maxArchiveSize                    int64
 }
 

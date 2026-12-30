@@ -87,6 +87,29 @@ func TestOIDCDataDirectoryDefault(t *testing.T) {
 	}
 }
 
+func TestOIDCTrustedProxyAllowsInternalHTTPAndKeepsTLSFailClosed(t *testing.T) {
+	base := options{authMode: "oidc", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090"}
+	if _, err := oidcClientConfig(base); err == nil {
+		t.Fatal("OIDC options without TLS or trusted proxy accepted")
+	}
+	base.trustedProxy = "127.0.0.1,2001:db8::/32"
+	if _, err := oidcClientConfig(base); err != nil {
+		t.Fatalf("OIDC trusted proxy internal HTTP configuration rejected: %v", err)
+	}
+	base.tlsCert = "public.crt"
+	if _, err := oidcClientConfig(base); err == nil {
+		t.Fatal("OIDC partial browser TLS credential pair accepted")
+	}
+	base.tlsKey = "private.key"
+	if _, err := oidcClientConfig(base); err != nil {
+		t.Fatalf("OIDC direct TLS with trusted proxy rejected: %v", err)
+	}
+	base.trustedProxy = ""
+	if _, err := oidcClientConfig(base); err != nil {
+		t.Fatalf("OIDC direct TLS without trusted proxy rejected: %v", err)
+	}
+}
+
 func TestOIDCFixedEndpointsUseDashboardAppName(t *testing.T) {
 	opts := options{authMode: "oidc", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090", tlsCert: "public.crt", tlsKey: "private.key"}
 	cfg, err := oidcClientConfig(opts)

@@ -13,6 +13,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/openstor/dashboard/internal/server"
 )
 
 var version = "development"
@@ -39,6 +41,7 @@ func run(ctx context.Context, args []string, output, errorOutput io.Writer) erro
 	flags.StringVar(&opts.s3URL, "s3-url", "", "fixed HTTPS storage root URL")
 	flags.StringVar(&opts.tlsCert, "tls-cert", "", "browser HTTPS certificate PEM")
 	flags.StringVar(&opts.tlsKey, "tls-key", "", "browser HTTPS private key PEM")
+	flags.StringVar(&opts.trustedProxy, "trusted-proxy", os.Getenv("OPENSTOR_DASHBOARD_TRUSTED_PROXY"), "comma-separated trusted reverse-proxy IP addresses or CIDR prefixes")
 	flags.StringVar(&opts.dataDir, "data-dir", "", "writable application data directory (default $HOME/.openstor-dashboard)")
 	flags.StringVar(&opts.publicURL, "public-url", "", "browser HTTPS origin")
 	flags.StringVar(&opts.address, "address", "127.0.0.1:9090", "literal IP and port for the browser listener")
@@ -53,7 +56,7 @@ func run(ctx context.Context, args []string, output, errorOutput io.Writer) erro
 	flags.Int64Var(&opts.maxUploadSize, "max-upload-size", 1<<30, "maximum file size in bytes (1 to 5368709120)")
 	showVersion := flags.Bool("version", false, "print version and exit")
 	flags.Usage = func() {
-		fmt.Fprintln(errorOutput, "Usage: dashboard --auth-mode native --s3-url URL --public-url URL --tls-cert FILE --tls-key FILE [options]\n       dashboard --auth-mode oidc --oidc-issuer URL --oidc-client-id ID --s3-url URL --public-url URL --tls-cert FILE --tls-key FILE [options]\n\nA storage dashboard, read-only by default. Native and OIDC modes require HTTPS and independent user sessions.")
+		fmt.Fprintln(errorOutput, "Usage: dashboard --auth-mode native --s3-url URL --public-url URL (--tls-cert FILE --tls-key FILE | --trusted-proxy IP/CIDR,...) [options]\n       dashboard --auth-mode oidc --oidc-issuer URL --oidc-client-id ID --s3-url URL --public-url URL (--tls-cert FILE --tls-key FILE | --trusted-proxy IP/CIDR,...) [options]\n\nA storage dashboard, read-only by default. Native and OIDC modes require HTTPS and independent user sessions; terminate HTTPS directly or configure explicit trusted reverse proxies.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -76,6 +79,9 @@ func run(ctx context.Context, args []string, output, errorOutput io.Writer) erro
 		return errors.New("--max-archive-size must be between 1 and 5368709120 bytes")
 	}
 	if err := validateSessionTTL(opts.sessionTTL); err != nil {
+		return err
+	}
+	if _, err := server.ParseTrustedProxies(opts.trustedProxy); err != nil {
 		return err
 	}
 	if opts.allowSharing && opts.shareURL == "" {

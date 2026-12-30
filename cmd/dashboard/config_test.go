@@ -39,6 +39,50 @@ func TestDefaultDataDirectoryAndPrivatePermissions(t *testing.T) {
 	}
 }
 
+func TestTrustedProxyFlagEnvironmentAndValidation(t *testing.T) {
+	for _, raw := range []string{
+		",", "127.0.0.1,", ",127.0.0.1", "127.0.0.1,,10.0.0.0/8",
+		"localhost", "not-an-ip", "127.0.0.1/33", "2001:db8::/129",
+		"10.0.0.1/", " 127.0.0.1", "127.0.0.1 ", "fe80::1%eth0",
+	} {
+		t.Run("flag "+raw, func(t *testing.T) {
+			t.Setenv("OPENSTOR_DASHBOARD_TRUSTED_PROXY", "127.0.0.1")
+			err := run(context.Background(), []string{"--trusted-proxy", raw, "--auth-mode", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "trusted-proxy") {
+				t.Fatalf("invalid --trusted-proxy %q: %v", raw, err)
+			}
+		})
+		t.Run("env "+raw, func(t *testing.T) {
+			t.Setenv("OPENSTOR_DASHBOARD_TRUSTED_PROXY", raw)
+			err := run(context.Background(), []string{"--auth-mode", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "trusted-proxy") {
+				t.Fatalf("invalid environment trusted proxy %q: %v", raw, err)
+			}
+		})
+	}
+	for _, raw := range []string{"127.0.0.1", "10.0.0.0/8", "::1", "2001:db8::/32", "127.0.0.1,10.0.0.0/8,::1"} {
+		t.Run("valid "+raw, func(t *testing.T) {
+			t.Setenv("OPENSTOR_DASHBOARD_TRUSTED_PROXY", "not-an-ip")
+			err := run(context.Background(), []string{"--trusted-proxy", raw, "--auth-mode", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
+			if err == nil || strings.Contains(err.Error(), "trusted-proxy") {
+				t.Fatalf("flag did not override environment for %q: %v", raw, err)
+			}
+		})
+		t.Run("valid env "+raw, func(t *testing.T) {
+			t.Setenv("OPENSTOR_DASHBOARD_TRUSTED_PROXY", raw)
+			err := run(context.Background(), []string{"--auth-mode", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
+			if err == nil || strings.Contains(err.Error(), "trusted-proxy") {
+				t.Fatalf("valid environment trusted proxy %q rejected: %v", raw, err)
+			}
+		})
+	}
+	t.Setenv("OPENSTOR_DASHBOARD_TRUSTED_PROXY", "not-an-ip")
+	err := run(context.Background(), []string{"--trusted-proxy", "", "--auth-mode", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || strings.Contains(err.Error(), "trusted-proxy") {
+		t.Fatalf("explicit empty flag did not override environment: %v", err)
+	}
+}
+
 func TestLegacyLocalFlagsAndProfilesAreRejected(t *testing.T) {
 	for _, args := range [][]string{
 		{"--auth-mode", "local"},

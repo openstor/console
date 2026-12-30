@@ -106,7 +106,10 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 	if err := validateSessionTTL(opts.sessionTTL); err != nil {
 		return err
 	}
-	var err error
+	trustedProxies, err := server.ParseTrustedProxies(opts.trustedProxy)
+	if err != nil {
+		return err
+	}
 	opts.dataDir, err = prepareDataDir(opts.dataDir)
 	if err != nil {
 		return err
@@ -146,10 +149,6 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 	if err != nil {
 		return errors.New("cannot initialize OIDC provider; verify fixed endpoints and client configuration")
 	}
-	certificate, err := tls.LoadX509KeyPair(opts.tlsCert, opts.tlsKey)
-	if err != nil {
-		return errors.New("cannot load browser TLS certificate and key")
-	}
 	connect := func(ctx context.Context, c oidc.Credentials) (api.Backend, func(), error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -162,22 +161,25 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 		}
 		return backend, backend.Close, nil
 	}
-	handler, err := server.New(server.Config{OIDC: &server.OIDCConfig{Client: client, StorageTarget: cfg.S3URL + "\x00" + cfg.AdminURL, Connect: connect}, Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir})
+	handler, err := server.New(server.Config{OIDC: &server.OIDCConfig{Client: client, StorageTarget: cfg.S3URL + "\x00" + cfg.AdminURL, Connect: connect}, Alias: "storage", BaseURL: opts.publicURL, DataDir: opts.dataDir, SessionTTL: opts.sessionTTL, AllowWrites: opts.allowWrites, MaxUploadSize: opts.maxUploadSize, AllowSharing: opts.allowSharing, MaxArchiveSize: opts.maxArchiveSize, ArchiveDir: opts.archiveDir, TrustedProxies: trustedProxies})
 	if err != nil {
 		return errors.New("cannot initialize OIDC dashboard")
 	}
 	defer handler.Close()
+	browser, tlsEnabled, err := newBrowserServer(handler, opts.tlsCert, opts.tlsKey)
+	if err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", opts.address)
 	if err != nil {
 		return errors.New("cannot listen on requested address")
 	}
 	defer listener.Close()
-	server := &http.Server{Handler: handler, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10}
 	if _, err = fmt.Fprintf(output, "OpenStor Dashboard (OIDC login)\nURL: %s\nSession lifetime: %s\n", opts.publicURL, opts.sessionTTL); err != nil {
 		return errors.New("cannot print dashboard startup information")
 	}
 	done := make(chan error, 1)
-	go func() { done <- server.ServeTLS(listener, "", "") }()
+	go func() { done <- serveBrowser(listener, browser, tlsEnabled) }()
 	var serveErr error
 	select {
 	case err := <-done:
@@ -189,8 +191,8 @@ func runOIDC(ctx context.Context, opts options, output io.Writer) error {
 	_ = handler.Close()
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err = server.Shutdown(shutdown); err != nil {
-		_ = server.Close()
+	if err = browser.Shutdown(shutdown); err != nil {
+		_ = browser.Close()
 	}
 	cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()

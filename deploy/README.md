@@ -127,3 +127,13 @@ Do not expose these ports beyond loopback, reuse this CA or `.env` outside local
 development, or commit `.env`. For production, use trusted TLS certificates,
 restricted per-user IAM policies, explicit hostnames, and secret management
 outside this example.
+
+This local example keeps direct TLS (`--tls-cert`/`--tls-key`) as the default.
+For production behind an external HTTPS-terminating Gateway or Ingress, omit
+the certificate pair, keep `--public-url` fixed to the external HTTPS origin,
+bind `--address 0.0.0.0:<port>` explicitly in the container, and set
+`--trusted-proxy` (or `OPENSTOR_DASHBOARD_TRUSTED_PROXY`) to the actual ingress
+pod or node source IPs/CIDR prefixes. The proxy must terminate TLS, preserve
+or set the configured public Host (`X-Forwarded-Host`), and send exactly one
+`X-Forwarded-Proto: https`. Untrusted peers and malformed or mismatched
+forwarded headers are rejected without a trust-all mode.

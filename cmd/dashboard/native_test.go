@@ -43,6 +43,34 @@ func TestNativeConfigurationRejectsStartupCredentialsAndInsecureEndpoints(t *tes
 	}
 }
 
+func TestNativeTrustedProxyAllowsInternalHTTPAndKeepsTLSFailClosed(t *testing.T) {
+	base := options{authMode: "native", s3URL: "https://s3.example", adminURL: "https://admin.example", publicURL: "https://server.example", address: "127.0.0.1:9090"}
+	if _, err := nativeClientConfig(base); err == nil {
+		t.Fatal("native options without TLS or trusted proxy accepted")
+	}
+	base.trustedProxy = "127.0.0.1,10.0.0.0/8,::1"
+	cfg, err := nativeClientConfig(base)
+	if err != nil || cfg.S3URL != "https://s3.example" || cfg.AdminURL != "https://admin.example" {
+		t.Fatalf("native trusted proxy internal HTTP configuration rejected: %v", err)
+	}
+	base.tlsCert = "public.crt"
+	if _, err := nativeClientConfig(base); err == nil {
+		t.Fatal("partial browser TLS credential pair accepted")
+	}
+	base.tlsKey = "private.key"
+	if _, err := nativeClientConfig(base); err != nil {
+		t.Fatalf("direct TLS with trusted proxy rejected: %v", err)
+	}
+	base.trustedProxy = ""
+	if _, err := nativeClientConfig(base); err != nil {
+		t.Fatalf("direct TLS without trusted proxy rejected: %v", err)
+	}
+	base.trustedProxy = "not-an-ip"
+	if _, err := nativeClientConfig(base); err == nil {
+		t.Fatal("invalid trusted proxy accepted with direct TLS")
+	}
+}
+
 func TestNativeAuthenticatorUsesSubmittedCredentialsAndStableTargetIdentity(t *testing.T) {
 	calls := 0
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
