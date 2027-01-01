@@ -18,21 +18,23 @@ const commandMocks: Record<string, string> = {
   "@/components/ui/input-group":
     dom +
     'export const InputGroup = (props) => h("div", props, props.children); export const InputGroupAddon = (props) => h("div", props, props.children);',
-  "@remixicon/react": dom + 'export const RiSearchLine = () => null, RiCheckLine = () => null;',
+  "@remixicon/react": dom + "export const RiSearchLine = () => null, RiCheckLine = () => null;",
 }
 
 function transpile(relativePath: string, mocks: Record<string, string>) {
-  return ts.transpileModule(readFileSync(new URL(relativePath, import.meta.url), "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText.replace(/from "([^"]+)"/g, (_, specifier: string) => {
-    const mock = mocks[specifier]
-    const replacement = mock
-      ? mock.startsWith("data:")
-        ? mock
-        : `data:text/javascript,${encodeURIComponent(mock)}`
-      : import.meta.resolve(specifier)
-    return `from "${replacement}"`
-  })
+  return ts
+    .transpileModule(readFileSync(new URL(relativePath, import.meta.url), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
+    })
+    .outputText.replace(/from "([^"]+)"/g, (_, specifier: string) => {
+      const mock = mocks[specifier]
+      const replacement = mock
+        ? mock.startsWith("data:")
+          ? mock
+          : `data:text/javascript,${encodeURIComponent(mock)}`
+        : import.meta.resolve(specifier)
+      return `from "${replacement}"`
+    })
 }
 
 const commandUrl = moduleUrl(transpile("../../components/ui/command.tsx", commandMocks))
@@ -117,6 +119,9 @@ test("real cmdk keeps every selected policy selected in a named multi-select lis
   assert.equal(list.getAttribute("aria-multiselectable"), "true")
   const selected = container.querySelectorAll('[role="option"][aria-selected="true"]')
   assert.equal(selected.length, 2)
-  assert.deepEqual([...selected].map((item) => item.textContent), ["readonly", "second"])
+  assert.deepEqual(
+    [...selected].map((item) => item.textContent),
+    ["readonly", "second"],
+  )
   assert.equal(container.querySelector('[role="option"][aria-selected="false"]')?.textContent, "third")
 })
