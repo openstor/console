@@ -1,0 +1,71 @@
+name: OpenStor Console CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  OPENSTOR_CONSOLE_BASE_PATH: "/openstor/console"
+  OPENSTOR_CONSOLE_BUILD_VERSION: "dev"
+  OPENSTOR_CONSOLE_BUILD_COMMIT: "${{ github.sha }}"
+
+jobs:
+  check:
+    name: Type-check, lint, tests and static export
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm type-check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Unit and contract tests
+        run: pnpm test:run
+
+      - name: Static export
+        run: pnpm build
+
+      - name: Package static asset zip
+        run: python3 scripts/package-release.py --skip-build --tag dev --out artifacts
+
+      - name: Upload static asset zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openstor-console-static-dev
+          path: artifacts/openstor-console-dev.zip
+          retention-days: 14

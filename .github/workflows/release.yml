@@ -1,186 +1,136 @@
-name: Release draft
+name: OpenStor Console static asset release
 
 on:
-  push:
-    tags: ['RELEASE.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing RELEASE.YYYY-MM-DDTHH-MM-SSZ tag'
+        description: "Existing immutable release tag (for example RELEASE.2026-12-30T00-00-00Z)"
         required: true
         type: string
+      publish_release:
+        description: "Create the GitHub release and upload the verified zip and SHA-256"
+        required: true
+        default: false
+        type: boolean
 
-permissions:
-  contents: read
+permissions: {}
 
-concurrency:
-  group: openstor-dashboard-release-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+env:
+  NODE_VERSION: "22"
+  OPENSTOR_CONSOLE_BASE_PATH: "/openstor/console"
 
 jobs:
-  release:
-    name: Build and verify timestamp draft and fixed-version images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    concurrency:
-      group: openstor-dashboard-stable-promotion
-      cancel-in-progress: false
-      queue: max
+  package:
+    name: Build and package static console asset
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
-      contents: write
-      actions: read
-      packages: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      PYTHONDONTWRITEBYTECODE: '1'
+      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          ref: ${{ inputs.tag }}
           fetch-depth: 0
-      - name: Validate existing tag and source
-        id: meta
-        run: python3 buildscripts/release-preflight.py --existing "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-      - name: Require successful main checks for the exact source
+          persist-credentials: false
+
+      - name: Bind tag to checked-out commit
+        id: verify
         env:
-          RELEASE_SHA: ${{ steps.meta.outputs.sha }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          for workflow in go.yml release-checks.yml; do
-            result="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?head_sha=${RELEASE_SHA}&branch=main&event=push&per_page=1" --jq '.workflow_runs[0] | [.status, .conclusion] | @tsv')"
-            if [ "$result" != $'completed\tsuccess' ]; then
-              echo "::error::${workflow} must succeed on main at ${RELEASE_SHA}."
-              exit 1
-            fi
-          done
-      - name: Refuse published releases and prerelease drafts
-        run: |
-          set -euo pipefail
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft != true or .prerelease != false) | .tag_name' > "$RUNNER_TEMP/unavailable-tags"
-          if grep -Fxq -- "$RELEASE_TAG" "$RUNNER_TEMP/unavailable-tags"; then
-            echo '::error::Use a new tag; published releases cannot be rebuilt or overwritten.'
+          if ! [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$RELEASE_TAG" == *".."* ]]; then
+            echo "Invalid release tag: $RELEASE_TAG" >&2
             exit 1
           fi
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Build launch-target binaries with source identity
-        run: python3 buildscripts/build-release.py "$RELEASE_TAG" --output "$RUNNER_TEMP/dashboard-release"
-      - name: Smoke test the packaged Linux amd64 binary
-        run: |
-          set -euo pipefail
-          binary="$RUNNER_TEMP/dashboard-release/dashboard-linux-amd64"
-          "$binary" --version | grep -F -- "$RELEASE_TAG"
-          "$binary" --help >/dev/null
-      - name: Prepare the image context from verified release binaries
-        run: |
-          set -euo pipefail
-          (cd "$RUNNER_TEMP/dashboard-release" && sha256sum -c "dashboard-${RELEASE_TAG}-checksums.txt")
-          context="$RUNNER_TEMP/dashboard-image"
-          mkdir -p "$context/dist" "$context/licenses"
-          cp Dockerfile.release "$context/Dockerfile.release"
-          cp LICENSE NOTICE CREDITS "$context/licenses/"
-          for arch in amd64 arm64; do
-            cp "$RUNNER_TEMP/dashboard-release/dashboard-linux-$arch" "$context/dist/"
-          done
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Login to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Compute and check fixed-version image tags
-        id: tags
-        run: |
-          set -euo pipefail
-          GHCR_REPO="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
-          test "$GHCR_REPO" = "ghcr.io/openstor/dashboard"
-          TAGS="${GHCR_REPO}:${RELEASE_TAG}"
-          echo "ghcr_repository=$GHCR_REPO" >> "$GITHUB_OUTPUT"
-          IFS=',' read -ra references <<< "$TAGS"
-          bash buildscripts/check-new-image-tags.sh "${references[@]}"
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
-      - name: Build and push fixed-version images
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: image
-        with:
-          context: ${{ runner.temp }}/dashboard-image
-          file: ${{ runner.temp }}/dashboard-image/Dockerfile.release
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            RELEASE=${{ steps.meta.outputs.tag }}
-            SOURCE_SHA=${{ steps.meta.outputs.sha }}
-            SOURCE_URL=https://github.com/${{ github.repository }}
-          tags: ${{ steps.tags.outputs.tags }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          provenance: false
-          cache-from: type=gha,scope=openstor-dashboard-release
-          cache-to: type=gha,scope=openstor-dashboard-release,mode=max
-      - name: Verify the pushed image by digest
-        env:
-          IMAGE_REF: ${{ steps.tags.outputs.ghcr_repository }}@${{ steps.image.outputs.digest }}
-        run: |
-          set -euo pipefail
-          test "$(docker run --rm "$IMAGE_REF" --version)" = "dashboard $RELEASE_TAG"
-          docker run --rm "$IMAGE_REF" --help >/dev/null
-          docker buildx imagetools inspect "$IMAGE_REF" --raw > "$RUNNER_TEMP/image-index.json"
-          python3 - "$RUNNER_TEMP/image-index.json" <<'PY'
-          import json, sys
-          index = json.load(open(sys.argv[1], encoding='utf-8'))
-          platforms = sorted(
-              (m.get('platform', {}).get('os'), m.get('platform', {}).get('architecture'))
-              for m in index.get('manifests', [])
-              if m.get('platform', {}).get('os') == 'linux'
-          )
-          if platforms != [('linux', 'amd64'), ('linux', 'arm64')]:
-              raise SystemExit('Image index must contain exactly linux/amd64 and linux/arm64')
-          PY
-      - name: Verify registry identities and record the image digest
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-          IMAGE_TAGS: ${{ steps.tags.outputs.tags }}
-          RELEASE_SHA: ${{ steps.meta.outputs.sha }}
-        run: |
-          set -euo pipefail
-          IFS=',' read -ra references <<< "$IMAGE_TAGS"
-          for reference in "${references[@]}"; do
-            actual="$(docker buildx imagetools inspect "$reference" --format '{{json .Manifest}}' | jq -r .digest)"
-            test "$actual" = "$IMAGE_DIGEST" || { echo '::error::Registry digest differs from the verified image.'; exit 1; }
-          done
-          python3 buildscripts/release-promotion.py "$RELEASE_TAG" \
-            --write-manifest "$RUNNER_TEMP/dashboard-release/release-manifest.json" \
-            --source-sha "$RELEASE_SHA" --repository "$GITHUB_REPOSITORY" \
-            --digest "$IMAGE_DIGEST"
-          (cd "$RUNNER_TEMP/dashboard-release" && sha256sum \
-            dashboard-linux-amd64 dashboard-linux-arm64 \
-            dashboard-darwin-arm64 dashboard-windows-amd64.exe \
-            release-manifest.json > "dashboard-${RELEASE_TAG}-checksums.txt")
-      - name: Recheck the tag and checksums before draft upload
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --force origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          python3 buildscripts/release-preflight.py --existing "$RELEASE_TAG"
-          (cd "$RUNNER_TEMP/dashboard-release" && sha256sum -c "dashboard-${RELEASE_TAG}-checksums.txt")
-      - name: Upload to a stable draft and verify every downloaded asset
-        env:
-          RELEASE_SHA: ${{ steps.meta.outputs.sha }}
-        run: |
-          set -euo pipefail
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[]' | jq -s --arg tag "$RELEASE_TAG" '[.[] | select(.tag_name == $tag)]' > "$RUNNER_TEMP/release-state.json"
-          if jq -e 'length == 0' "$RUNNER_TEMP/release-state.json" >/dev/null; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --target "$RELEASE_SHA" --title "$RELEASE_TAG" --notes-file RELEASE_NOTES.md --latest=false
-          else
-            jq -e 'length == 1 and .[0].draft == true and .[0].prerelease == false' "$RUNNER_TEMP/release-state.json" >/dev/null
+          case "${RELEASE_TAG,,}" in
+            latest|head|main|master|dev)
+              echo "Floating release tag is not allowed: $RELEASE_TAG" >&2
+              exit 1
+              ;;
+          esac
+          tag_commit="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          head_commit="$(git rev-parse HEAD)"
+          if [[ "$tag_commit" != "$head_commit" ]]; then
+            echo "Release tag $RELEASE_TAG points to $tag_commit, not checked-out HEAD $head_commit" >&2
+            exit 1
           fi
-          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/dashboard-release/"* --repo "$GITHUB_REPOSITORY" --clobber
-          verify_dir="$(mktemp -d)"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$verify_dir"
-          diff <(find "$RUNNER_TEMP/dashboard-release" -maxdepth 1 -type f -printf '%f\n' | sort) <(find "$verify_dir" -maxdepth 1 -type f -printf '%f\n' | sort)
-          for asset in "$RUNNER_TEMP/dashboard-release/"*; do cmp "$asset" "$verify_dir/$(basename "$asset")"; done
-          printf 'Verified stable draft prepared for %s. Fixed-version registry images were pushed; public release and latest promotion require separate manual workflows.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Verified release tag %s at commit %s\n' "$RELEASE_TAG" "$head_commit"
+          echo "commit=${head_commit}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm type-check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Unit and contract tests
+        run: pnpm test:run
+
+      - name: Build and package versioned zip
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          OPENSTOR_CONSOLE_BUILD_VERSION: ${{ inputs.tag }}
+          OPENSTOR_CONSOLE_BUILD_COMMIT: ${{ steps.verify.outputs.commit }}
+        run: python3 scripts/package-release.py --tag "$RELEASE_TAG" --out artifacts
+
+      - name: Upload versioned static asset zip and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openstor-console-static
+          path: |
+            artifacts/openstor-console-${{ inputs.tag }}.zip
+            artifacts/openstor-console-${{ inputs.tag }}.zip.sha256
+          retention-days: 90
+
+  publish:
+    name: Publish explicitly authorized durable release
+    if: ${{ inputs.publish_release }}
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified package
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: openstor-console-static
+          path: artifacts
+
+      - name: Verify checksum and create durable GitHub release
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          set -euo pipefail
+          sha256sum -c "openstor-console-${RELEASE_TAG}.zip.sha256"
+          gh release create "$RELEASE_TAG" \
+            "openstor-console-${RELEASE_TAG}.zip" \
+            "openstor-console-${RELEASE_TAG}.zip.sha256" \
+            --verify-tag \
+            --target "$RELEASE_COMMIT" \
+            --title "$RELEASE_TAG" \
+            --notes "OpenStor Console static asset $RELEASE_TAG"

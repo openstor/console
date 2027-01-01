@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "default",
+  "name": "Default",
+  "brand": {
+    "name": "OpenStor",
+    "shortName": "OpenStor",
+    "description": "OpenStor browser management console."
+  },
+  "assets": {
+    "logo": "/themes/default/assets/logo.svg",
+    "logoCompact": "/themes/default/assets/logo-symbol.svg",
+    "userAvatar": "/img/userAvatar.png"
+  },
+  "links": {}
+}

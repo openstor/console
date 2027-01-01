@@ -1,0 +1,448 @@
+"use client"
+
+import * as React from "react"
+import { useTranslation } from "react-i18next"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
+import { Switch } from "@/components/ui/switch"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import {
+  Dialog,
+  DialogBody,
+  DialogSection,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/dialog"
+import { useMessage } from "@/lib/feedback/message"
+import { useBucket } from "@/hooks/use-bucket"
+import { useCapabilityChecks, usePermissions } from "@/hooks/use-permissions"
+import { getOptionalBucketNameError } from "@/lib/bucket-name"
+import { buildBucketQuotaPayload, parseQuotaBytes } from "@/lib/bucket-quota"
+import { loadRuntimeConfig } from "@/lib/runtime-config"
+import { cn } from "@/lib/utils"
+
+interface BucketNewFormProps {
+  show: boolean
+  onShowChange: (show: boolean) => void
+}
+
+const retentionModeOptions = [
+  { label: "COMPLIANCE", value: "COMPLIANCE" as const },
+  { label: "GOVERNANCE", value: "GOVERNANCE" as const },
+]
+
+const retentionUnitOptions = [
+  { labelKey: "Day", value: "day" as const },
+  { labelKey: "Year", value: "year" as const },
+]
+
+export function BucketNewForm({ show, onShowChange }: BucketNewFormProps) {
+  const { t } = useTranslation()
+  const message = useMessage()
+  const { createBucket, putBucketVersioning, putObjectLockConfiguration, putBucketQuota } = useBucket()
+  const { canCapability, mayCapability, checkCapability } = usePermissions()
+
+  const [objectKey, setObjectKey] = React.useState("")
+  const [version, setVersion] = React.useState(false)
+  const [objectLock, setObjectLock] = React.useState(false)
+  const [retentionEnabled, setRetentionEnabled] = React.useState(false)
+  const [retentionMode, setRetentionMode] = React.useState<"COMPLIANCE" | "GOVERNANCE">("COMPLIANCE")
+  const [retentionPeriod, setRetentionPeriod] = React.useState("180")
+  const [retentionUnit, setRetentionUnit] = React.useState<"day" | "year">("day")
+  const [quotaEnabled, setQuotaEnabled] = React.useState(false)
+  const [quotaSize, setQuotaSize] = React.useState("1")
+  const [quotaUnit, setQuotaUnit] = React.useState("GiB")
+  const [quotaSupported, setQuotaSupported] = React.useState(false)
+  const [creating, setCreating] = React.useState(false)
+
+  const trimmedBucketName = objectKey.trim()
+  const nameError = getOptionalBucketNameError(objectKey)
+  const hasValidBucketName = !!trimmedBucketName && !nameError
+  const parsedRetentionPeriod = Math.max(1, Number.parseInt(retentionPeriod, 10) || 1)
+  const quotaBytesInput = parseQuotaBytes(quotaSize, quotaUnit)
+  const quotaInputInvalid = quotaEnabled && quotaBytesInput === null
+  const isSubmitDisabled = creating || !hasValidBucketName || quotaInputInvalid
+  const bucketContext = hasValidBucketName ? { bucket: trimmedBucketName } : {}
+  // Bucket names are user input. On legacy servers the browser cannot
+  // evaluate resource variables such as ${aws:userid}, so discoverability
+  // uses the action-potential check and the actual CreateBucket request remains
+  // the authorization boundary.
+  const canCreateBucket = hasValidBucketName && mayCapability("bucket.create", bucketContext)
+  const canEditVersioning = canCapability("bucket.versioning.edit", bucketContext)
+  const canEditObjectLock = canCapability("bucket.objectLock.edit", bucketContext)
+  const canEditQuota = canCapability("bucket.quota.edit", bucketContext)
+  React.useEffect(() => {
+    if (!show) return
+    let cancelled = false
+    loadRuntimeConfig()
+      .then((cfg) => {
+        if (!cancelled)
+          setQuotaSupported(cfg.capabilities.erasure === true || cfg.capabilities.distributedErasure === true)
+      })
+      .catch(() => {
+        if (!cancelled) setQuotaSupported(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [show])
+  useCapabilityChecks(
+    show && hasValidBucketName
+      ? [
+          { capability: "bucket.create", context: bucketContext },
+          { capability: "bucket.versioning.edit", context: bucketContext },
+          { capability: "bucket.objectLock.edit", context: bucketContext },
+          { capability: "bucket.quota.edit", context: bucketContext },
+        ]
+      : [],
+  )
+
+  const resetForm = () => {
+    setObjectKey("")
+    setVersion(false)
+    setObjectLock(false)
+    setRetentionEnabled(false)
+    setRetentionMode("COMPLIANCE")
+    setRetentionPeriod("180")
+    setRetentionUnit("day")
+    setQuotaEnabled(false)
+    setQuotaSize("1")
+    setQuotaUnit("GiB")
+  }
+
+  const closeModal = () => {
+    onShowChange(false)
+    resetForm()
+  }
+
+  const handleCreateBucket = async () => {
+    if (!canCreateBucket || isSubmitDisabled) return
+
+    const bucketName = trimmedBucketName
+    setCreating(true)
+
+    try {
+      if (!(await checkCapability("bucket.create", { bucket: bucketName }))) {
+        message.error(t("Access Denied"))
+        return
+      }
+      const setupChecks = await Promise.all([
+        canEditVersioning && version
+          ? checkCapability("bucket.versioning.edit", { bucket: bucketName })
+          : Promise.resolve(true),
+        canEditObjectLock && objectLock && retentionEnabled
+          ? checkCapability("bucket.objectLock.edit", { bucket: bucketName })
+          : Promise.resolve(true),
+        canEditQuota && quotaSupported && quotaEnabled
+          ? checkCapability("bucket.quota.edit", { bucket: bucketName })
+          : Promise.resolve(true),
+      ])
+      if (!setupChecks.every(Boolean)) {
+        message.error(t("Access Denied"))
+        return
+      }
+      await createBucket({
+        Bucket: bucketName,
+        ObjectLockEnabledForBucket: canEditObjectLock && objectLock,
+      })
+
+      const applyRetention = async () => {
+        if (canEditObjectLock && objectLock && retentionEnabled) {
+          await putObjectLockConfiguration(bucketName, {
+            ObjectLockEnabled: "Enabled",
+            Rule: {
+              DefaultRetention: {
+                Mode: retentionMode,
+                Days: retentionUnit === "day" ? parsedRetentionPeriod : undefined,
+                Years: retentionUnit === "year" ? parsedRetentionPeriod : undefined,
+              },
+            },
+          })
+        }
+      }
+
+      if (canEditQuota && quotaSupported && quotaEnabled && quotaBytesInput === null) {
+        message.error(t("Enter a valid positive quota."))
+        return
+      }
+
+      const followUpFailures: string[] = []
+      if (canEditVersioning && version) {
+        try {
+          await putBucketVersioning(bucketName, "Enabled")
+        } catch {
+          followUpFailures.push(t("Versioning"))
+        }
+      }
+
+      if (canEditQuota && quotaSupported && quotaEnabled && quotaBytesInput !== null) {
+        try {
+          await putBucketQuota(bucketName, buildBucketQuotaPayload(quotaBytesInput, "hard"))
+        } catch (e: unknown) {
+          followUpFailures.push(`${t("Quota Save Failed")}: ${(e as Error)?.message ?? ""}`)
+        }
+      }
+
+      try {
+        await applyRetention()
+      } catch {
+        followUpFailures.push(t("Retention Save Failed"))
+      }
+
+      if (followUpFailures.length > 0) {
+        message.error(`${t("Bucket created, but follow-up settings failed")}: ${followUpFailures.join("; ")}`)
+      } else {
+        message.success(t("Create Success"))
+      }
+      closeModal()
+    } catch (error: unknown) {
+      message.error((error as Error)?.message || t("Create Failed"))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <Dialog open={show} onOpenChange={(open) => !open && !creating && closeModal()} disablePointerDismissal>
+      <DialogContent
+        className="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-3xl"
+        showCloseButton={false}
+      >
+        <DialogHeader>
+          <DialogTitle>{t("Create Bucket")}</DialogTitle>
+        </DialogHeader>
+
+        <DialogBody className="min-h-0 space-y-6 overflow-y-auto overflow-x-hidden">
+          <DialogSection title={t("Identity")}>
+            <Field>
+              <FieldLabel htmlFor="bucket-name">{t("Please enter name")}</FieldLabel>
+              <FieldContent>
+                <Input
+                  id="bucket-name"
+                  name="bucket-name"
+                  value={objectKey}
+                  onChange={(e) => setObjectKey(e.target.value)}
+                  autoComplete="off"
+                  className={cn("w-full", nameError && "border-destructive focus-visible:ring-destructive")}
+                  aria-invalid={Boolean(nameError)}
+                  aria-describedby={nameError ? "bucket-name-error" : undefined}
+                />
+              </FieldContent>
+              <FieldError id="bucket-name-error">{nameError ? t(nameError) : undefined}</FieldError>
+            </Field>
+          </DialogSection>
+          <DialogSection title={t("Security")}>
+            <Field orientation="horizontal" className="items-center justify-between">
+              <FieldLabel htmlFor="bucket-new-version">{t("Version")}</FieldLabel>
+              <FieldContent className="flex-none">
+                <Switch
+                  id="bucket-new-version"
+                  aria-describedby="bucket-new-version-description"
+                  checked={version}
+                  onCheckedChange={(checked) => {
+                    setVersion(checked)
+                    if (!checked) setObjectLock(false)
+                  }}
+                  disabled={!canEditVersioning}
+                />
+              </FieldContent>
+            </Field>
+            <FieldDescription id="bucket-new-version-description">
+              {t(
+                "Once enabled, versioning cannot be disabled or reset to an unconfigured state. It can only be suspended. Existing versions are preserved.",
+              )}
+            </FieldDescription>
+            <Field orientation="horizontal" className="items-center justify-between">
+              <FieldLabel htmlFor="bucket-new-object-lock">{t("Object Lock")}</FieldLabel>
+              <FieldContent className="flex-none">
+                <Switch
+                  id="bucket-new-object-lock"
+                  aria-describedby="bucket-new-object-lock-description"
+                  checked={objectLock}
+                  onCheckedChange={(checked) => {
+                    setObjectLock(checked)
+                    if (checked) setVersion(true)
+                  }}
+                  disabled={!canEditObjectLock}
+                />
+              </FieldContent>
+            </Field>
+            <FieldDescription id="bucket-new-object-lock-description">
+              {t("Object Lock cannot be disabled after bucket creation and automatically enables versioning.")}
+            </FieldDescription>
+            {objectLock && (
+              <fieldset className="space-y-4 border-t pt-5">
+                <legend className="sr-only">{t("Object Lock")}</legend>
+                <Field orientation="horizontal" className="items-center justify-between">
+                  <FieldLabel htmlFor="bucket-new-retention">{t("Retention")}</FieldLabel>
+                  <FieldContent className="flex-none">
+                    <Switch
+                      id="bucket-new-retention"
+                      checked={retentionEnabled}
+                      onCheckedChange={setRetentionEnabled}
+                    />
+                  </FieldContent>
+                </Field>
+
+                {retentionEnabled && (
+                  <div className="space-y-4">
+                    <Field>
+                      <FieldLabel>{t("Retention Mode")}</FieldLabel>
+                      <FieldContent>
+                        <RadioGroup
+                          value={retentionMode}
+                          onValueChange={(v) => setRetentionMode(v as "COMPLIANCE" | "GOVERNANCE")}
+                          className="grid gap-2 sm:grid-cols-2"
+                          aria-label={t("Retention Mode")}
+                        >
+                          {retentionModeOptions.map((option) => (
+                            <label
+                              key={option.value}
+                              htmlFor={`bucket-new-retention-mode-${option.value.toLowerCase()}`}
+                              className="flex cursor-pointer items-center gap-2 px-3 py-2 has-[[data-checked]]:bg-background has-[[data-checked]]:text-primary"
+                            >
+                              <RadioGroupItem
+                                id={`bucket-new-retention-mode-${option.value.toLowerCase()}`}
+                                value={option.value}
+                                className="mt-0.5"
+                              />
+                              <span className="text-sm font-medium">{t(option.label)}</span>
+                            </label>
+                          ))}
+                        </RadioGroup>
+                      </FieldContent>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>{t("Validity")}</FieldLabel>
+                      <FieldContent>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <Input
+                            name="bucket-retention-period"
+                            value={retentionPeriod}
+                            onChange={(e) => setRetentionPeriod(e.target.value)}
+                            type="number"
+                            inputMode="numeric"
+                            aria-label={t("Validity")}
+                            className="sm:w-32"
+                          />
+                          <RadioGroup
+                            value={retentionUnit}
+                            onValueChange={(v) => setRetentionUnit(v as "day" | "year")}
+                            className="grid gap-2 sm:grid-cols-2"
+                            aria-label={t("Retention Unit")}
+                          >
+                            {retentionUnitOptions.map((option) => (
+                              <label
+                                key={option.value}
+                                htmlFor={`bucket-new-retention-unit-${option.value}`}
+                                className="flex cursor-pointer items-center gap-2 px-3 py-2 has-[[data-checked]]:bg-background has-[[data-checked]]:text-primary"
+                              >
+                                <RadioGroupItem
+                                  id={`bucket-new-retention-unit-${option.value}`}
+                                  value={option.value}
+                                  className="mt-0.5"
+                                />
+                                <span className="text-sm font-medium">{t(option.labelKey)}</span>
+                              </label>
+                            ))}
+                          </RadioGroup>
+                        </div>
+                      </FieldContent>
+                    </Field>
+
+                    <Alert>
+                      <AlertTitle>{t("Warning")}</AlertTitle>
+                      <AlertDescription>
+                        {t(
+                          "Retention protects object versions from deletion during the configured period. It does not automatically delete them when the period ends, and lifecycle expiration cannot delete protected versions early. Use a lifecycle expiration rule to remove object versions after retention expires.",
+                        )}
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                )}
+              </fieldset>
+            )}
+          </DialogSection>
+          {quotaSupported && (
+            <DialogSection title={t("Bucket Quota")}>
+              <Field orientation="horizontal" className="items-center justify-between">
+                <FieldLabel htmlFor="bucket-new-quota">{t("Bucket Quota")}</FieldLabel>
+                <FieldContent className="flex-none">
+                  <Switch
+                    id="bucket-new-quota"
+                    checked={quotaEnabled}
+                    onCheckedChange={setQuotaEnabled}
+                    disabled={!canEditQuota}
+                  />
+                </FieldContent>
+              </Field>
+              {quotaEnabled && (
+                <fieldset className="space-y-4">
+                  <legend className="sr-only">{t("Bucket Quota")}</legend>
+                  <Field>
+                    <FieldLabel>{t("Quota Size")}</FieldLabel>
+                    <FieldContent>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          name="bucket-quota-size"
+                          value={quotaSize}
+                          onChange={(e) => setQuotaSize(e.target.value)}
+                          type="number"
+                          inputMode="numeric"
+                          aria-label={t("Quota Size")}
+                          className="sm:w-32"
+                        />
+                        <RadioGroup
+                          value={quotaUnit}
+                          onValueChange={(v) => setQuotaUnit(v)}
+                          className="grid grid-cols-2 gap-1 bg-muted/40 p-1 sm:grid-cols-4"
+                          aria-label={t("Quota Unit")}
+                        >
+                          {["MiB", "GiB", "TiB", "PiB"].map((unit) => (
+                            <label
+                              key={unit}
+                              htmlFor={`bucket-new-quota-unit-${unit.toLowerCase()}`}
+                              className="flex cursor-pointer items-center gap-2 px-3 py-2 has-[[data-checked]]:bg-background has-[[data-checked]]:text-primary"
+                            >
+                              <RadioGroupItem
+                                id={`bucket-new-quota-unit-${unit.toLowerCase()}`}
+                                value={unit}
+                                className="mt-0.5"
+                              />
+                              <span className="text-sm font-medium">{unit}</span>
+                            </label>
+                          ))}
+                        </RadioGroup>
+                      </div>
+                    </FieldContent>
+                  </Field>
+                </fieldset>
+              )}
+            </DialogSection>
+          )}
+        </DialogBody>
+
+        <DialogFooter>
+          <Button variant="outline" disabled={creating} onClick={closeModal}>
+            {t("Cancel")}
+          </Button>
+          <Button variant="default" disabled={!canCreateBucket || isSubmitDisabled} onClick={handleCreateBucket}>
+            {creating ? (
+              <span className="flex items-center gap-2">
+                <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                {t("Create")}
+              </span>
+            ) : (
+              t("Create")
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
