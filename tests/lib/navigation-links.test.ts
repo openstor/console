@@ -57,6 +57,7 @@ async function importAccountPage() {
     ),
     "@/hooks/use-account": moduleUrl("export const useAccount = () => ({ getAccountInfo: async () => null });"),
     "@/lib/account-display": new URL("../../lib/account-display.ts", import.meta.url).href,
+    "@/components/user/identity-display": new URL("../../components/user/identity-display.ts", import.meta.url).href,
   }
 
   const transpile = async (relPath: string) => {

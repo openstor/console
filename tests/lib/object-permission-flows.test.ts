@@ -88,6 +88,10 @@ async function mount(
     retentionDate?: string
     infoReadFailure?: boolean
     previewData?: Record<string, unknown>
+    freshObjectApi?: boolean
+    searchParams?: string
+    getObjectInfo?: (key: string) => Promise<Record<string, unknown>>
+    checkCapability?: (capability: string, context: Context) => Promise<boolean>
   } = {},
 ) {
   const browser = new Window()
@@ -101,6 +105,8 @@ async function mount(
   const mutations: unknown[] = []
   const downloads: unknown[] = []
   const urlRequests: unknown[] = []
+  const infoRequests: string[] = []
+  const replacements: string[] = []
   const errors: string[] = []
   let submitAllowed = true
   const tKey = (key: string) => key
@@ -116,6 +122,8 @@ async function mount(
       return "https://example.test/download"
     },
     getObjectInfo: async (key: string) => {
+      infoRequests.push(key)
+      if (options.getObjectInfo) return options.getObjectInfo(key)
       if (options.infoReadFailure) throw new Error("Metadata unavailable")
       return { Key: key, ContentLength: 1, ObjectLockLegalHoldStatus: options.legalHold ?? "ON" }
     },
@@ -127,6 +135,8 @@ async function mount(
     putObjectRetention: async (...args: unknown[]) => mutations.push({ operation: "retention", args }),
   }
   const feedback = { error: (error: string) => errors.push(error), success() {}, warning() {} }
+  const searchParams = new URLSearchParams(options.searchParams ?? "")
+  const router = { push() {}, replace: (url: string) => replacements.push(url) }
   let confirmation: (() => unknown) | undefined
   const dialog = {
     warning: ({ onPositiveClick }: { onPositiveClick: () => unknown }) => {
@@ -138,7 +148,9 @@ async function mount(
     mayCapability: options.potential ?? permits,
     checkCapability: async (capability: string, context: Context = {}) => {
       checks.push({ capability, context })
-      return submitAllowed && permits(capability, context)
+      return options.checkCapability
+        ? options.checkCapability(capability, context)
+        : submitAllowed && permits(capability, context)
     },
   }
   const controls = [
@@ -215,11 +227,11 @@ async function mount(
     useDialog: () => dialog,
     usePermissions: () => permissions,
     useCapabilityChecks() {},
-    useObject: () => api,
+    useObject: () => (options.freshObjectApi ? { ...api } : api),
     useBucket: () => api,
     useS3: () => ({}),
-    useRouter: () => ({ push() {} }),
-    useSearchParams: () => new URLSearchParams(),
+    useRouter: () => router,
+    useSearchParams: () => searchParams,
     useTasks: () => [],
     BucketNavigation: () => null,
     ObjectPathLinks: () => null,
@@ -258,9 +270,20 @@ async function mount(
   const container = browser.document.createElement("div")
   browser.document.body.appendChild(container)
   const root = createRoot(container as unknown as Element)
-  await React.act(async () => root.render(React.createElement(component, props)))
-  t.after(async () => {
+  let currentProps = props
+  let mounted = true
+  const render = async (changes: Record<string, unknown> = {}) => {
+    assert.equal(mounted, true, "cannot render an unmounted test component")
+    currentProps = { ...currentProps, ...changes }
+    await React.act(async () => root.render(React.createElement(component, currentProps)))
+  }
+  const unmount = async () => {
+    if (!mounted) return
+    mounted = false
     await React.act(async () => root.unmount())
+  }
+  t.after(async () => {
+    await unmount()
     await browser.happyDOM.close()
     Reflect.deleteProperty(globalThis, mocksKey)
     for (const [key, descriptor] of descriptors) {
@@ -268,13 +291,18 @@ async function mount(
       else Reflect.deleteProperty(globalThis, key)
     }
   })
+  await render()
   return {
     container,
     checks,
     mutations,
     downloads,
     urlRequests,
+    infoRequests,
+    replacements,
     errors,
+    render,
+    unmount,
     denySubmission() {
       submitAllowed = false
     },
@@ -624,4 +652,93 @@ test("a scoped bucket-creation grant checks the typed bucket name and rechecks b
   await ui.click(create)
   assert.deepEqual(ui.checks.at(-1), { capability: "bucket.create", context: { bucket: "alice-data" } })
   assert.deepEqual(ui.mutations, [])
+})
+
+test("a successful preview deep link fetches metadata once with a fresh hook object", async (t) => {
+  let requestCount = 0
+  const pending = Promise.withResolvers<Record<string, unknown>>()
+  const ui = await mount(
+    t,
+    BrowserContent,
+    { bucketName: "bucket", preview: true, previewKey: "file.txt" },
+    readPermissions(["REST-HEADER", "REST-QUERY-STRING"]),
+    {
+      freshObjectApi: true,
+      getObjectInfo: async (key) => {
+        requestCount += 1
+        if (requestCount > 1) return pending.promise
+        return { Key: key, ContentLength: 1 }
+      },
+    },
+  )
+
+  assert.deepEqual(ui.infoRequests, ["file.txt"])
+  assert.deepEqual(ui.replacements, [])
+})
+
+test("leaving a preview deep link suppresses a late permission denial", async (t) => {
+  const permission = Promise.withResolvers<boolean>()
+  const ui = await mount(
+    t,
+    BrowserContent,
+    { bucketName: "bucket", preview: true, previewKey: "file.txt" },
+    readPermissions(["REST-HEADER", "REST-QUERY-STRING"]),
+    {
+      searchParams: "preview=true&previewKey=file.txt&keep=1",
+      checkCapability: async (capability) => (capability === "objects.preview" ? permission.promise : true),
+    },
+  )
+  await ui.render({ preview: false })
+  await React.act(async () => {
+    permission.resolve(false)
+    await permission.promise
+  })
+
+  assert.deepEqual(ui.errors, [])
+  assert.deepEqual(ui.replacements, [])
+})
+
+test("leaving a preview deep link suppresses late metadata success", async (t) => {
+  const metadata = Promise.withResolvers<Record<string, unknown>>()
+  const ui = await mount(
+    t,
+    BrowserContent,
+    { bucketName: "bucket", preview: true, previewKey: "file.txt" },
+    readPermissions(["REST-HEADER", "REST-QUERY-STRING"]),
+    {
+      searchParams: "preview=true&previewKey=file.txt&keep=1",
+      getObjectInfo: () => metadata.promise,
+    },
+  )
+  await ui.render({ preview: false })
+  await React.act(async () => {
+    metadata.resolve({ Key: "file.txt", ContentLength: 1 })
+    await metadata.promise
+  })
+
+  assert.equal(ui.findButton("Preview download"), undefined)
+  assert.deepEqual(ui.errors, [])
+  assert.deepEqual(ui.replacements, [])
+})
+
+test("leaving a preview deep link suppresses late metadata errors and preserves query parameters", async (t) => {
+  const metadata = Promise.withResolvers<Record<string, unknown>>()
+  const ui = await mount(
+    t,
+    BrowserContent,
+    { bucketName: "bucket", preview: true, previewKey: "file.txt" },
+    readPermissions(["REST-HEADER", "REST-QUERY-STRING"]),
+    {
+      searchParams: "preview=true&previewKey=file.txt&keep=1",
+      getObjectInfo: () => metadata.promise,
+    },
+  )
+  await ui.render({ preview: false })
+  await React.act(async () => {
+    metadata.reject(new Error("late failure"))
+    await Promise.resolve()
+  })
+
+  assert.deepEqual(ui.errors, [])
+  assert.deepEqual(ui.replacements, [])
 })

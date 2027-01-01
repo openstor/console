@@ -124,7 +124,7 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
   )
 
   const actionValue = React.useCallback(
-    (action: LifecycleAction, field: "type" | "version" | "deleteMarker" | "tier" | "timeCycle") => {
+    (action: LifecycleAction, field: "type" | "version" | "deleteMarker" | "timeCycle") => {
       switch (field) {
         case "type":
           return t(action.type)
@@ -132,8 +132,6 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
           return t(action.version)
         case "deleteMarker":
           return action.deleteMarker ? t("On") : t("Off")
-        case "tier":
-          return action.tier ?? "--"
         default:
           if (action.hours != null) return `${action.hours} ${t("Hours")}`
           return action.days != null
@@ -149,28 +147,61 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
       {
         accessorKey: "ID",
         header: () => t("Rule ID"),
-        cell: ({ row }) => <span className="break-all font-medium">{row.original.ID || t("Unnamed rule")}</span>,
+        cell: ({ row }) => (
+          <span className="block min-w-28 max-w-52 font-medium whitespace-normal [overflow-wrap:anywhere]">
+            {row.original.ID || t("Unnamed rule")}
+          </span>
+        ),
       },
       {
         id: "prefix",
         header: () => t("Prefix"),
         accessorFn: (row) => row.Filter?.Prefix || row.Filter?.And?.Prefix || "",
-        cell: ({ row }) => (
-          <span className="break-all font-mono text-xs">
-            {row.original.Filter?.Prefix || row.original.Filter?.And?.Prefix || "--"}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const { Filter } = row.original
+          const tags = row.original.Filter?.And?.Tags ?? (Filter?.Tag ? [Filter.Tag] : [])
+          return (
+            <div className="min-w-28 max-w-52 space-y-2 whitespace-normal [overflow-wrap:anywhere]">
+              <bdi className="font-mono text-xs">{Filter?.Prefix || Filter?.And?.Prefix || "--"}</bdi>
+              {tags.length > 0 ? (
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("Tags")}</p>
+                  <ul className="space-y-1 font-mono text-xs">
+                    {tags.map(({ Key, Value }, index) => (
+                      <li key={index}>
+                        <bdi>
+                          {Key}: {Value}
+                        </bdi>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          )
+        },
       },
       {
         id: "lifecycle-actions",
-        header: () => t("Actions"),
+        header: () => t("Lifecycle"),
         enableSorting: false,
         cell: ({ row }) => (
-          <div className="min-w-64 divide-y">
+          <div className="min-w-56 max-w-md divide-y whitespace-normal [overflow-wrap:anywhere]">
             {getLifecycleActions(row.original).map((action, index) => (
-              <div key={index} className="flex items-start justify-between gap-6 py-3 first:pt-0 last:pb-0">
+              <div
+                key={index}
+                className="grid gap-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,auto)] sm:gap-4"
+              >
                 <div className="space-y-1">
-                  <p className="font-medium">{actionValue(action, "type")}</p>
+                  <p className="font-medium">
+                    {actionValue(action, "type")}
+                    {action.tier && (
+                      <>
+                        {" "}
+                        · <bdi>{action.tier}</bdi>
+                      </>
+                    )}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {t("Version")}: {actionValue(action, "version")}
                   </p>
@@ -178,7 +209,7 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
                     {t("Expiration Delete Mark")}: {actionValue(action, "deleteMarker")}
                   </p>
                 </div>
-                <div className="shrink-0 text-end">
+                <div className="sm:text-end">
                   <p className="text-xs text-muted-foreground">{t("Time Cycle")}</p>
                   <p className="mt-1 tabular-nums">{actionValue(action, "timeCycle")}</p>
                 </div>
@@ -192,7 +223,11 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
         header: () => t("Status"),
         cell: ({ row }) => (
           <Badge variant={row.original.Status === "Enabled" ? "secondary" : "outline"}>
-            {row.original.Status ?? "-"}
+            {row.original.Status === "Enabled"
+              ? t("Enabled")
+              : row.original.Status === "Disabled"
+                ? t("Disabled")
+                : (row.original.Status ?? "-")}
           </Badge>
         ),
       },
@@ -229,7 +264,10 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
         <RiRefreshLine className="size-4" aria-hidden />
         <span>{t("Refresh")}</span>
       </Button>
-      <Button onClick={() => setNewFormOpen(true)} disabled={!canEditLifecycle || loading || Boolean(loadError)}>
+      <Button
+        onClick={() => setNewFormOpen(true)}
+        disabled={!canEditLifecycle || loading || Boolean(loadError) || mutatingRuleId !== null}
+      >
         <RiAddLine className="size-4" aria-hidden />
         <span>{t("Add Rule")}</span>
       </Button>
@@ -241,7 +279,7 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
       {!hideTitle ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-xl font-semibold tracking-tight">{t("Lifecycle")}</h2>
-          <div className="flex items-center gap-2">{actions}</div>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </div>
       ) : renderHeader ? (
         renderHeader(actions)
@@ -249,10 +287,15 @@ export function BucketLifecycleTab({ bucketName, hideTitle = false, renderHeader
       {loadError ? (
         <Alert variant="destructive">
           <AlertTitle>{t("Unable to load lifecycle rules. Refresh before making changes.")}</AlertTitle>
-          <AlertDescription>{bucketName}</AlertDescription>
+          <AlertDescription className="[overflow-wrap:anywhere]">{bucketName}</AlertDescription>
         </Alert>
       ) : (
-        <DataTable table={table} isLoading={loading} emptyDescription={t("No lifecycle rules configured.")} />
+        <DataTable
+          table={table}
+          isLoading={loading}
+          caption={t("Lifecycle")}
+          emptyDescription={t("No lifecycle rules configured.")}
+        />
       )}
       <LifecycleNewForm
         open={newFormOpen}

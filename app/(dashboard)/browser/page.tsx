@@ -338,7 +338,7 @@ function BrowserBucketsPage() {
                 <span>{t("Create Bucket")}</span>
               </Button>
             ) : null}
-            <Button variant="outline" onClick={() => fetchBuckets({ force: true })}>
+            <Button variant="outline" disabled={pending} onClick={() => fetchBuckets({ force: true })}>
               <RiRefreshLine className="size-4" aria-hidden />
               <span>{t("Refresh")}</span>
             </Button>

@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { SearchInput } from "@/components/search-input"
+import { resolveIdentityEmptyState } from "@/components/user/identity-display"
 import { DataTable } from "@/components/data-table/data-table"
 import { UserNotice, type CredentialsData } from "@/components/user/notice"
 import { useDataTable } from "@/hooks/use-data-table"
@@ -678,6 +679,11 @@ export function UserEditAccessKeys({ userName }: UserEditAccessKeysProps) {
     const term = searchTerm.toLowerCase()
     return data.filter((row) => row.accessKey.toLowerCase().includes(term))
   }, [data, loadedUserName, searchTerm, userName])
+  const emptyState = resolveIdentityEmptyState(searchTerm, {
+    emptyTitle: t("No Access Keys"),
+    emptyDescription: t("Create a new access key to get started."),
+    noDataTitle: t("No Data"),
+  })
 
   const handleDelete = React.useCallback(
     (row: AccessKeyRow) => {
@@ -804,8 +810,8 @@ export function UserEditAccessKeys({ userName }: UserEditAccessKeysProps) {
         <DataTable
           table={table}
           isLoading={loading || loadedUserName !== userName}
-          emptyTitle={t("No Access Keys")}
-          emptyDescription={t("Create a new access key to get started.")}
+          emptyTitle={emptyState.title}
+          emptyDescription={emptyState.description}
           tableClass="min-w-full"
         />
       )}

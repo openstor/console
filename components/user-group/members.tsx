@@ -210,7 +210,9 @@ export function UserGroupMembers({ group, onSearch }: UserGroupMembersProps) {
           </div>
         </div>
       )}
-      {!editStatus ? <DataTable table={table} caption={t("Members")} /> : null}
+      {!editStatus ? (
+        <DataTable table={table} caption={t("Members")} emptyTitle={t("No Data")} emptyDescription="" />
+      ) : null}
     </div>
   )
 }

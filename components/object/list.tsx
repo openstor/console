@@ -204,7 +204,7 @@ export function ObjectList({
     [],
   )
 
-  const prefix = decodeURIComponent(path)
+  const prefix = path
   const resolvedPageSize = resolveObjectListPageSize(storedPageSize)
   const listScope = React.useMemo(
     () =>

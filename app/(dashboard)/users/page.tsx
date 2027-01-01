@@ -7,6 +7,7 @@ import { RiAddLine, RiDeleteBin5Line, RiEdit2Line, RiGroup2Fill } from "@remixic
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { SearchInput } from "@/components/search-input"
+import { localizeIdentityStatus, resolveIdentityEmptyState } from "@/components/user/identity-display"
 import { Page } from "@/components/page"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table/data-table"
@@ -96,6 +97,11 @@ export default function UsersPage() {
     const term = searchTerm.toLowerCase()
     return data.filter((row) => row.accessKey.toLowerCase().includes(term))
   }, [data, searchTerm])
+  const emptyState = resolveIdentityEmptyState(searchTerm, {
+    emptyTitle: t("No Data"),
+    emptyDescription: t("Create a user to get started"),
+    noDataTitle: t("No Data"),
+  })
 
   const columns: ColumnDef<UserRow>[] = [
     {
@@ -113,7 +119,7 @@ export default function UsersPage() {
       header: () => t("Status"),
       cell: ({ row }) => (
         <Badge variant={row.original.status === "enabled" ? "secondary" : "outline"}>
-          {row.original.status === "enabled" ? t("Enabled") : row.original.status}
+          {localizeIdentityStatus(row.original.status, t)}
         </Badge>
       ),
     },
@@ -280,8 +286,8 @@ export default function UsersPage() {
           onRetry={() => void getDataList()}
           table={table}
           isLoading={loading}
-          emptyTitle={t("No Data")}
-          emptyDescription={t("Create a user to get started")}
+          emptyTitle={emptyState.title}
+          emptyDescription={emptyState.description}
           tableClass="min-w-full"
         />
         <DataTablePagination table={table} />

@@ -57,28 +57,12 @@ function getColumnStyles<TData>(column: Column<TData, unknown>) {
   return Object.keys(styles).length > 0 ? styles : undefined
 }
 
-function canSort<TData>(column: Column<TData, unknown>) {
-  const def = column.columnDef
-  if (def.enableSorting === false) return false
-
-  const hasAccessorKey =
-    Object.prototype.hasOwnProperty.call(def, "accessorKey") &&
-    typeof (def as { accessorKey?: unknown }).accessorKey === "string" &&
-    ((def as { accessorKey: string }).accessorKey?.length ?? 0) > 0
-
-  const hasAccessorFn =
-    Object.prototype.hasOwnProperty.call(def, "accessorFn") &&
-    typeof (def as { accessorFn?: unknown }).accessorFn === "function"
-
-  return hasAccessorKey || hasAccessorFn
-}
-
 function getAriaSort<TData>(column: Column<TData, unknown>): React.AriaAttributes["aria-sort"] {
-  if (!canSort(column)) return undefined
+  // aria-sort belongs only on the primary sorted header, even when the table supports multi-sort.
+  if (!column.getCanSort() || column.getSortIndex() !== 0) return undefined
   const direction = column.getIsSorted()
   if (direction === "asc") return "ascending"
   if (direction === "desc") return "descending"
-  return "none"
 }
 
 export function DataTable<TData>({
@@ -167,7 +151,7 @@ export function DataTable<TData>({
                 <TableHead
                   key={header.id}
                   scope="col"
-                  aria-sort={getAriaSort(header.column)}
+                  aria-sort={header.isPlaceholder ? undefined : getAriaSort(header.column)}
                   className={cn(
                     "font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground",
                     !bodyHeight && "py-3",
@@ -176,7 +160,7 @@ export function DataTable<TData>({
                 >
                   {!header.isPlaceholder && (
                     <>
-                      {canSort(header.column) ? (
+                      {header.column.getCanSort() ? (
                         <button
                           type="button"
                           className="flex w-full cursor-pointer items-center gap-2 select-none rounded-none outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50"

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Field, FieldContent, FieldLabel } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList } from "@/components/ui/command"
+import { MultiSelectCommandItem } from "@/components/user/multi-select-command-item"
 import { cn } from "@/lib/utils"
 
 interface OptionItem {
@@ -44,8 +45,9 @@ export function UserEditPolicies({ value, options, disabled = false, onChange }:
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-10 w-full justify-between gap-2"
-                aria-label={t("Policy")}
+                className="min-h-10 w-full min-w-0 justify-between gap-2"
+                aria-haspopup="listbox"
+                aria-label={value.length ? `${t("Policy")}: ${value.join(", ")}` : t("Policy")}
                 disabled={disabled}
               >
                 <span className="truncate">{value.length ? value.join(", ") : t("Select user group policies")}</span>
@@ -53,19 +55,25 @@ export function UserEditPolicies({ value, options, disabled = false, onChange }:
               </Button>
             }
           />
-          <PopoverContent className="w-72 p-0" align="start">
+          <PopoverContent className="w-(--anchor-width) max-w-(--available-width) p-0" align="start">
             <Command>
-              <CommandInput placeholder={t("Search Policy")} />
-              <CommandList>
+              <CommandInput placeholder={t("Search Policy")} aria-label={t("Search Policy")} />
+              <CommandList role="listbox" aria-multiselectable="true" label={t("Policies")}>
                 <CommandEmpty>{t("No Data")}</CommandEmpty>
                 <CommandGroup>
                   {options.map((option) => (
-                    <CommandItem key={option.value} value={option.label} onSelect={() => togglePolicy(option.value)}>
+                    <MultiSelectCommandItem
+                      key={option.value}
+                      value={option.label}
+                      role="option"
+                      selected={value.includes(option.value)}
+                      onSelect={() => togglePolicy(option.value)}
+                    >
                       <RiCheckLine
                         className={cn("me-2 size-4", value.includes(option.value) ? "opacity-100" : "opacity-0")}
                       />
-                      <span>{option.label}</span>
-                    </CommandItem>
+                      <span className="min-w-0 break-all">{option.label}</span>
+                    </MultiSelectCommandItem>
                   ))}
                 </CommandGroup>
               </CommandList>
@@ -75,7 +83,7 @@ export function UserEditPolicies({ value, options, disabled = false, onChange }:
         {value.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
             {value.map((policy) => (
-              <Badge key={policy} variant="secondary">
+              <Badge key={policy} variant="secondary" className="max-w-full whitespace-normal break-all">
                 {policy}
               </Badge>
             ))}

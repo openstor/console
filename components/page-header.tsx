@@ -24,7 +24,7 @@ export function PageHeader({
       <div className="flex min-w-0 flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div className="page-heading min-w-0 space-y-3">
           <div className="flex min-w-0 flex-wrap items-baseline gap-3">
-            {children ?? title}
+            {children ?? (typeof title === "string" ? <h1>{title}</h1> : title)}
             {count !== undefined ? (
               <span
                 className="font-mono text-sm tabular-nums text-muted-foreground"

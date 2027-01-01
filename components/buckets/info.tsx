@@ -64,7 +64,8 @@ export function BucketInfo({ bucketName }: BucketInfoProps) {
   const bucketApi = useBucket()
   const { getBucketPolicy, getBucketTagging, getObjectLockConfiguration, getBucketVersioning, getBucketQuota } =
     bucketApi
-  const { canCapability, checkCapability, fetchUserPolicy, userInfo } = usePermissions()
+  const { canAccessPath, canCapability, checkCapability, fetchUserPolicy, userInfo } = usePermissions()
+  const lifecycleHref = `/lifecycle?bucket=${encodeURIComponent(bucketName)}`
   const bucketContext = React.useMemo(() => ({ bucket: bucketName }), [bucketName])
   const canPutBucketPolicy = canCapability("bucket.policy.put", bucketContext)
   const canDeleteBucketPolicy = canCapability("bucket.policy.delete", bucketContext)
@@ -836,15 +837,12 @@ export function BucketInfo({ bucketName }: BucketInfoProps) {
             title={t("Lifecycle")}
             description={t("Transition or expire objects automatically.")}
             action={
-              <Button
-                variant="outline"
-                size="sm"
-                nativeButton={false}
-                render={<Link href={`/lifecycle?bucket=${encodeURIComponent(bucketName)}`} />}
-              >
-                <span>{`${t("Open")} ${t("Lifecycle")}`}</span>
-                <RiArrowRightSLine className="size-4" aria-hidden />
-              </Button>
+              canAccessPath(lifecycleHref) ? (
+                <Button variant="outline" size="sm" nativeButton={false} render={<Link href={lifecycleHref} />}>
+                  <span>{`${t("Open")} ${t("Lifecycle")}`}</span>
+                  <RiArrowRightSLine className="size-4 rtl:rotate-180" aria-hidden />
+                </Button>
+              ) : null
             }
           />
         </BucketSettingsSection>

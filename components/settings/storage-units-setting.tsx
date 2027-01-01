@@ -1,7 +1,6 @@
 "use client"
 
 import { useTranslation } from "react-i18next"
-import { Field, FieldDescription, FieldTitle } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { StorageUnitSnapshot } from "@/lib/storage-unit-settings"
@@ -19,14 +18,19 @@ export function StorageUnitsSetting({ selected, status, editable, disabled, onCh
   const { t } = useTranslation()
 
   return (
-    <Field className="grid items-center gap-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="space-y-1">
-        <FieldTitle id="storage-units-label">{t("Storage Units")}</FieldTitle>
-        <FieldDescription id="storage-units-description" aria-live="polite">
+    <section
+      aria-labelledby="storage-units-label"
+      className="grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_auto]"
+    >
+      <div className="min-w-0">
+        <h2 id="storage-units-label" className="mb-3 font-heading font-semibold tracking-tight">
+          {t("Storage Units")}
+        </h2>
+        <p id="storage-units-description" className="text-sm text-muted-foreground" aria-live="polite">
           {selected === "decimal"
             ? t("Uses powers of 1,000 (KB, MB, GB).")
             : t("Uses powers of 1,024 (KiB, MiB, GiB).")}
-        </FieldDescription>
+        </p>
         {status === "unavailable" ? (
           <p role="status" className="text-sm text-muted-foreground">
             {t("Storage unit configuration is unavailable.")}
@@ -62,6 +66,6 @@ export function StorageUnitsSetting({ selected, status, editable, disabled, onCh
           <span className="text-sm font-medium">{selected === "decimal" ? t("Decimal (SI)") : t("Binary (IEC)")}</span>
         )}
       </div>
-    </Field>
+    </section>
   )
 }

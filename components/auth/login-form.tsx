@@ -41,6 +41,7 @@ function SecretKeyInput({ id, ...props }: SecretKeyInputProps) {
         <InputGroupButton
           type="button"
           size="icon-sm"
+          className="size-10 sm:size-7"
           aria-label={visibilityLabel}
           aria-controls={id}
           title={visibilityLabel}
@@ -68,7 +69,7 @@ export function LoginForm({
         <div className="hidden lg:block">
           <AuthHeroStatic />
         </div>
-        <div className="relative flex min-h-dvh w-full flex-col items-center justify-center bg-background px-4 py-20 sm:px-8">
+        <div className="relative flex min-h-dvh w-full min-w-0 flex-col items-center justify-center bg-background px-4 py-8 sm:px-8 sm:py-16">
           <div className="w-full max-w-sm space-y-8">
             <ThemeLogo width={112} height={24} className="lg:hidden" priority />
             <h1 className="font-heading text-4xl font-semibold leading-tight tracking-tight">{t("Login")}</h1>
@@ -121,7 +122,7 @@ export function LoginForm({
                   variant="default"
                   className="h-11 w-full justify-center text-sm sm:h-10 sm:text-sm"
                 >
-                  {submitting ? <Spinner className="size-4" /> : null}
+                  {submitting ? <Spinner aria-hidden="true" className="size-4 motion-reduce:animate-none" /> : null}
                   {t("Login")}
                 </Button>
               </fieldset>
@@ -140,7 +141,7 @@ export function LoginForm({
                       key={provider.provider_id}
                       type="button"
                       variant="outline"
-                      className="h-11 w-full justify-center text-sm sm:h-10 sm:text-sm"
+                      className="h-auto min-h-11 w-full min-w-0 justify-center py-2 text-center text-sm whitespace-normal [overflow-wrap:anywhere] sm:min-h-10"
                       disabled={submitting}
                       onClick={() => onOidcLogin(provider.provider_id)}
                     >

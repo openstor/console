@@ -57,7 +57,8 @@ export function ObjectVersions({
   const client = useS3()
 
   const [versions, setVersions] = React.useState<VersionRow[]>([])
-  const [loading, setLoading] = React.useState(false)
+  const [loading, setLoading] = React.useState(true)
+  const [loadError, setLoadError] = React.useState("")
   const [deletingVersionId, setDeletingVersionId] = React.useState<string | null>(null)
   useCapabilityChecks(
     visible && objectKey
@@ -77,23 +78,29 @@ export function ObjectVersions({
   )
 
   const fetchVersions = React.useCallback(async () => {
-    if (!objectKey) return
+    if (!objectKey) {
+      setVersions([])
+      setLoadError("")
+      setLoading(false)
+      return
+    }
     setLoading(true)
+    setLoadError("")
     try {
       if (!(await checkCapability("objects.version.list", { bucket: bucketName, prefix: objectKey }))) {
-        message.error(t("Access Denied"))
+        setLoadError(t("Access Denied"))
         setVersions([])
         return
       }
       const response = await listObjectVersions(objectKey)
       setVersions((response as { Versions?: VersionRow[] }).Versions ?? [])
     } catch {
-      message.error(t("Failed to fetch versions"))
+      setLoadError(t("Failed to fetch versions"))
       setVersions([])
     } finally {
       setLoading(false)
     }
-  }, [objectKey, bucketName, checkCapability, listObjectVersions, message, t])
+  }, [objectKey, bucketName, checkCapability, listObjectVersions, t])
 
   React.useEffect(() => {
     if (visible) fetchVersions()
@@ -257,7 +264,7 @@ export function ObjectVersions({
         accessorFn: (row) => row.Size ?? 0,
         header: () => t("Size"),
         cell: ({ row }) => (typeof row.original.Size === "number" ? formatBytes(row.original.Size) : ""),
-        meta: { width: 140 },
+        meta: { align: "end", width: 140 },
       },
       {
         id: "actions",
@@ -339,18 +346,25 @@ export function ObjectVersions({
           <DialogTitle>{t("Object Versions")}</DialogTitle>
           <DialogDescription className="break-all font-mono">{objectKey}</DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-5">
-          {" "}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
-            <span>
-              {t("Versions")}: <span className="font-medium text-foreground">{versionStats.count}</span>
-            </span>
-            <span>
-              {t("Total")} {t("Size")}:{" "}
-              <span className="font-medium text-foreground">{formatBytes(versionStats.totalSize)}</span>
-            </span>
-          </div>
-          <DataTable table={table} isLoading={loading} emptyTitle={t("No Versions")} />
+        <DialogBody className="min-w-0 space-y-5">
+          {objectKey && !loading && !loadError ? (
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+              <span>
+                {t("Versions")}: <span className="font-medium text-foreground">{versionStats.count}</span>
+              </span>
+              <span>
+                {t("Total")} {t("Size")}:{" "}
+                <span className="font-medium text-foreground">{formatBytes(versionStats.totalSize)}</span>
+              </span>
+            </div>
+          ) : null}
+          <DataTable
+            table={table}
+            isLoading={loading}
+            errorTitle={loadError || undefined}
+            onRetry={fetchVersions}
+            emptyTitle={t("No Versions")}
+          />
         </DialogBody>
       </DialogContent>
     </Dialog>

@@ -80,23 +80,23 @@ export function BucketUsageOverview({
       <div className="min-w-0">
         <div className="grid grid-cols-2 items-end gap-5 sm:grid-cols-[minmax(0,2.6fr)_minmax(0,1fr)]">
           {hasValues ? (
-            <dl className="col-span-2 grid grid-cols-2 items-end gap-5 sm:col-span-1 sm:grid-cols-[1.6fr_1fr]">
+            <dl className="col-span-2 grid grid-cols-2 items-end gap-5 sm:col-span-1 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
               {summary.sizeBytes !== undefined && (
                 <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">
                     {t(showingInitial ? "Scanned size" : "Measured size")}
                   </dt>
-                  <dd className="mt-2 break-words font-heading text-4xl font-semibold tracking-tight tabular-nums lg:text-5xl">
+                  <dd className="mt-2 font-heading text-4xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] lg:text-5xl">
                     {formatBytes(summary.sizeBytes)}
                   </dd>
                 </div>
               )}
               {summary.objectsCount !== undefined && (
-                <div>
+                <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">
                     {t(showingInitial ? "Scanned objects" : "Measured objects")}
                   </dt>
-                  <dd className="mt-2 font-heading text-2xl font-medium tabular-nums">
+                  <dd className="mt-2 font-heading text-2xl font-medium tabular-nums [overflow-wrap:anywhere]">
                     {formatInteger(summary.objectsCount)}
                   </dd>
                 </div>

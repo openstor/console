@@ -229,7 +229,13 @@ export function UserGroupSetPoliciesMultiple({
                 </Button>
               </div>
             ) : (
-              <DataTable table={table} isLoading={loading} />
+              <DataTable
+                table={table}
+                isLoading={loading}
+                caption={t("Policies")}
+                emptyTitle={t("No Data")}
+                emptyDescription=""
+              />
             )}
           </DialogBody>
 

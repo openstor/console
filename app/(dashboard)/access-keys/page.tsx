@@ -7,6 +7,7 @@ import { RiAddLine, RiDeleteBin5Line, RiEdit2Line } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { SearchInput } from "@/components/search-input"
+import { resolveIdentityEmptyState } from "@/components/user/identity-display"
 import { Page } from "@/components/page"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table/data-table"
@@ -76,6 +77,11 @@ export default function AccessKeysPage() {
     const term = searchTerm.toLowerCase()
     return data.filter((row) => row.accessKey.toLowerCase().includes(term))
   }, [data, searchTerm])
+  const emptyState = resolveIdentityEmptyState(searchTerm, {
+    emptyTitle: t("No Access Keys"),
+    emptyDescription: t("Create a new access key to get started."),
+    noDataTitle: t("No Data"),
+  })
 
   const columns: ColumnDef<RowData>[] = [
     {
@@ -237,8 +243,8 @@ export default function AccessKeysPage() {
           onRetry={() => void listUserAccounts()}
           table={table}
           isLoading={loading}
-          emptyTitle={t("No Access Keys")}
-          emptyDescription={t("Create a new access key to get started.")}
+          emptyTitle={emptyState.title}
+          emptyDescription={emptyState.description}
           className="overflow-hidden"
           tableClass="min-w-full"
         />

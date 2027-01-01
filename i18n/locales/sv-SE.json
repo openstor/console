@@ -230,6 +230,7 @@
   "Or continue with": "Eller fortsätt med",
   "Overwrite Warning": "Befintliga filer med samma namn på sökvägen kommer att skrivas över.",
   "Page {current} of {total}": "Sida {current} av {total}",
+  "Page not found": "Sidan hittades inte",
   "Password": "Lösenord",
   "Pending": "Väntande ({count})",
   "Please enter Access Key": "Ange åtkomstnyckel",

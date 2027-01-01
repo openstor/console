@@ -235,132 +235,139 @@ export function LifecycleNewForm({
                 </Button>
               </Alert>
             ) : null}
-            {hasVersionHistory && (
+            {versioningLoading ? (
+              <p className="text-sm text-muted-foreground" role="status">
+                {t("Versioning")}: {t("Loading")}
+              </p>
+            ) : null}
+            <fieldset disabled={submitting} className="min-w-0 space-y-6">
+              {hasVersionHistory && (
+                <Field>
+                  <FieldLabel>{t("Object Version")}</FieldLabel>
+                  <FieldContent>
+                    <Select value={versionType} onValueChange={(value) => setVersionType(value ?? "")}>
+                      <SelectTrigger className="w-full" aria-label={t("Object Version")}>
+                        <SelectValue>
+                          {versionOptions.find((opt) => opt.value === versionType)?.label ?? null}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {versionOptions.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FieldContent>
+                </Field>
+              )}
               <Field>
-                <FieldLabel>{t("Object Version")}</FieldLabel>
+                <FieldLabel>{t("Time Cycle")}</FieldLabel>
+                <FieldDescription>{t("Set the time cycle for the rule")}</FieldDescription>
                 <FieldContent>
-                  <Select value={versionType} onValueChange={(value) => setVersionType(value ?? "")}>
-                    <SelectTrigger className="w-full" aria-label={t("Object Version")}>
-                      <SelectValue>
-                        {versionOptions.find((opt) => opt.value === versionType)?.label ?? null}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {versionOptions.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Input
+                      id="lifecycle-expire-days"
+                      name="lifecycle-expire-days"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      aria-label={t("Days")}
+                      aria-invalid={Boolean(fieldErrors.days)}
+                      value={days}
+                      onChange={(e) => {
+                        setDays(Number(e.target.value))
+                        setFieldErrors((current) => ({ ...current, days: undefined }))
+                      }}
+                      className="w-32"
+                      placeholder={t("Days")}
+                    />
+                    <span className="text-sm text-muted-foreground">{t("Days After")}</span>
+                  </div>
+                </FieldContent>
+                <FieldError>{fieldErrors.days}</FieldError>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="lifecycle-expire-prefix">{t("Prefix")}</FieldLabel>
+                <FieldContent>
+                  <Input
+                    id="lifecycle-expire-prefix"
+                    value={prefix}
+                    onChange={(e) => setPrefix(e.target.value)}
+                    autoComplete="off"
+                    placeholder={t("Please enter prefix")}
+                    spellCheck={false}
+                  />
                 </FieldContent>
               </Field>
-            )}
-            <Field>
-              <FieldLabel>{t("Time Cycle")}</FieldLabel>
-              <FieldDescription>{t("Set the time cycle for the rule")}</FieldDescription>
-              <FieldContent>
-                <div className="flex items-center gap-3">
-                  <Input
-                    id="lifecycle-expire-days"
-                    name="lifecycle-expire-days"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    aria-label={t("Days")}
-                    aria-invalid={Boolean(fieldErrors.days)}
-                    value={days}
-                    onChange={(e) => {
-                      setDays(Number(e.target.value))
-                      setFieldErrors((current) => ({ ...current, days: undefined }))
-                    }}
-                    className="w-32"
-                    placeholder={t("Days")}
-                  />
-                  <span className="text-sm text-muted-foreground">{t("Days After")}</span>
-                </div>
-              </FieldContent>
-              <FieldError>{fieldErrors.days}</FieldError>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="lifecycle-expire-prefix">{t("Prefix")}</FieldLabel>
-              <FieldContent>
-                <Input
-                  id="lifecycle-expire-prefix"
-                  value={prefix}
-                  onChange={(e) => setPrefix(e.target.value)}
-                  autoComplete="off"
-                  placeholder={t("Please enter prefix")}
-                  spellCheck={false}
-                />
-              </FieldContent>
-            </Field>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <FieldLabel className="text-sm font-medium">{t("Tags")}</FieldLabel>
-                <Button type="button" variant="outline" size="sm" onClick={addTag} disabled={submitting}>
-                  <RiAddLine className="size-4" aria-hidden />
-                  {t("Add Tag")}
-                </Button>
-              </div>
               <div className="space-y-3">
-                {tags.map((tag, index) => (
-                  <div key={index} className="grid gap-2 md:grid-cols-2 md:items-center md:gap-4">
-                    <Input
-                      value={tag.key}
-                      onChange={(e) => updateTag(index, "key", e.target.value)}
-                      aria-label={`${t("Tag Name")} ${index + 1}`}
-                      autoComplete="off"
-                      placeholder={t("Tag Name")}
-                      spellCheck={false}
-                    />
-                    <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <FieldLabel className="text-sm font-medium">{t("Tags")}</FieldLabel>
+                  <Button type="button" variant="outline" size="sm" onClick={addTag} disabled={submitting}>
+                    <RiAddLine className="size-4" aria-hidden />
+                    {t("Add Tag")}
+                  </Button>
+                </div>
+                <div className="space-y-3">
+                  {tags.map((tag, index) => (
+                    <div key={index} className="grid gap-2 sm:grid-cols-2 sm:items-center sm:gap-4">
                       <Input
-                        value={tag.value}
-                        onChange={(e) => updateTag(index, "value", e.target.value)}
-                        aria-label={`${t("Tag Value")} ${index + 1}`}
+                        value={tag.key}
+                        onChange={(e) => updateTag(index, "key", e.target.value)}
+                        aria-label={`${t("Tag Name")} ${index + 1}`}
                         autoComplete="off"
-                        placeholder={t("Tag Value")}
-                        className="flex-1"
+                        placeholder={t("Tag Name")}
                         spellCheck={false}
                       />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="text-destructive"
-                        disabled={tags.length === 1 || submitting}
-                        aria-label={`${t("Delete")} ${t("Tag Name")} ${index + 1}`}
-                        onClick={() => removeTag(index)}
-                      >
-                        <RiDeleteBinLine className="size-4" aria-hidden />
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={tag.value}
+                          onChange={(e) => updateTag(index, "value", e.target.value)}
+                          aria-label={`${t("Tag Value")} ${index + 1}`}
+                          autoComplete="off"
+                          placeholder={t("Tag Value")}
+                          className="flex-1"
+                          spellCheck={false}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-destructive"
+                          disabled={tags.length === 1 || submitting}
+                          aria-label={`${t("Delete")} ${t("Tag Name")} ${index + 1}`}
+                          onClick={() => removeTag(index)}
+                        >
+                          <RiDeleteBinLine className="size-4" aria-hidden />
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+                <FieldError>{fieldErrors.tags}</FieldError>
               </div>
-              <FieldError>{fieldErrors.tags}</FieldError>
-            </div>
-            {hasVersionHistory && (
-              <Field>
-                <label htmlFor="lifecycle-expired-delete-marker" className="flex cursor-pointer items-start gap-3">
-                  <Checkbox
-                    id="lifecycle-expired-delete-marker"
-                    checked={expiredDeleteMark}
-                    onCheckedChange={(checked) => {
-                      setExpiredDeleteMark(checked === true)
-                      setFieldErrors((current) => ({ ...current, deleteMarker: undefined }))
-                    }}
-                    className="mt-1"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium">{t("Delete Marker Handling")}</span>
-                    <span className="block text-xs text-muted-foreground">{t("Expiration Delete Mark")}</span>
-                  </span>
-                </label>
-                <FieldError>{fieldErrors.deleteMarker}</FieldError>
-              </Field>
-            )}
+              {hasVersionHistory && (
+                <Field>
+                  <label htmlFor="lifecycle-expired-delete-marker" className="flex cursor-pointer items-start gap-3">
+                    <Checkbox
+                      id="lifecycle-expired-delete-marker"
+                      checked={expiredDeleteMark}
+                      onCheckedChange={(checked) => {
+                        setExpiredDeleteMark(checked === true)
+                        setFieldErrors((current) => ({ ...current, deleteMarker: undefined }))
+                      }}
+                      className="mt-1"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium">{t("Delete Marker Handling")}</span>
+                      <span className="block text-xs text-muted-foreground">{t("Expiration Delete Mark")}</span>
+                    </span>
+                  </label>
+                  <FieldError>{fieldErrors.deleteMarker}</FieldError>
+                </Field>
+              )}
+            </fieldset>
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>

@@ -49,7 +49,7 @@ export function BrowserContent({ bucketName, keyPath = "", preview = false, prev
   const [showPreview, setShowPreview] = React.useState(false)
   const [previewObject, setPreviewObject] = React.useState<Record<string, unknown> | null>(null)
   const [previewBucketName, setPreviewBucketName] = React.useState("")
-  const objectApi = useObject(bucketName)
+  const { getObjectInfo, getSignedUrl } = useObject(bucketName)
   const canUploadObjects = mayCapability("objects.upload", { bucket: bucketName, prefix })
 
   React.useEffect(() => {
@@ -91,25 +91,26 @@ export function BrowserContent({ bucketName, keyPath = "", preview = false, prev
   }
 
   const handleOpenPreview = React.useCallback(
-    async ({ key, data }: { key?: string; data?: Record<string, unknown> }) => {
+    async ({ key, data }: { key?: string; data?: Record<string, unknown> }, isCancelled?: () => boolean) => {
       if (!key) return
       const versionId = typeof data?.SelectedVersionId === "string" ? data.SelectedVersionId : undefined
-      if (
-        !(await checkCapability(versionId ? "objects.version.preview" : "objects.preview", {
-          bucket: bucketName,
-          objectKey: key,
-          versionId,
-        }))
-      ) {
+      const allowed = await checkCapability(versionId ? "objects.version.preview" : "objects.preview", {
+        bucket: bucketName,
+        objectKey: key,
+        versionId,
+      })
+      if (isCancelled?.()) return
+      if (!allowed) {
         message.error(t("Access Denied"))
         return
       }
-      const info = data ?? (await objectApi.getObjectInfo(key))
+      const info = data ?? (await getObjectInfo(key))
+      if (isCancelled?.()) return
       setPreviewObject(createObjectPreviewInfo(key, info))
       setPreviewBucketName(bucketName)
       setShowPreview(true)
     },
-    [objectApi, bucketName, checkCapability, message, t],
+    [getObjectInfo, bucketName, checkCapability, message, t],
   )
 
   const previewObjectKey = typeof previewObject?.Key === "string" ? previewObject.Key : ""
@@ -136,7 +137,7 @@ export function BrowserContent({ bucketName, keyPath = "", preview = false, prev
         return
       }
       const filename = previewObjectKey.split("/").pop() ?? ""
-      const url = await objectApi.getSignedUrl(
+      const url = await getSignedUrl(
         previewObjectKey,
         3600,
         getAttachmentContentDisposition(filename),
@@ -162,10 +163,15 @@ export function BrowserContent({ bucketName, keyPath = "", preview = false, prev
   React.useEffect(() => {
     if (!preview || !previewKey) return
 
-    handleOpenPreview({ key: previewKey }).catch((error) => {
+    let cancelled = false
+    handleOpenPreview({ key: previewKey }, () => cancelled).catch((error) => {
+      if (cancelled) return
       message.error((error as Error)?.message ?? t("Failed to fetch object info"))
       clearPreviewQueryParams()
     })
+    return () => {
+      cancelled = true
+    }
   }, [preview, previewKey, handleOpenPreview, message, t, clearPreviewQueryParams])
 
   const tasks = useTasks()

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next"
 import { RiAddLine, RiDeleteBin5Line, RiEdit2Line } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { SearchInput } from "@/components/search-input"
+import { resolveIdentityEmptyState } from "@/components/user/identity-display"
 import { Page } from "@/components/page"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table/data-table"
@@ -66,6 +67,11 @@ export default function PoliciesPage() {
     const term = searchTerm.toLowerCase()
     return data.filter((row) => row.name.toLowerCase().includes(term))
   }, [data, searchTerm])
+  const emptyState = resolveIdentityEmptyState(searchTerm, {
+    emptyTitle: t("No Policies"),
+    emptyDescription: t("Create a policy to manage access control templates."),
+    noDataTitle: t("No Data"),
+  })
 
   const handleEdit = (row: PolicyItem) => {
     setCurrentPolicy({ ...row })
@@ -176,8 +182,8 @@ export default function PoliciesPage() {
           onRetry={() => void listPolicies()}
           table={table}
           isLoading={loading}
-          emptyTitle={t("No Policies")}
-          emptyDescription={t("Create a policy to manage access control templates.")}
+          emptyTitle={emptyState.title}
+          emptyDescription={emptyState.description}
         />
         <DataTablePagination table={table} className="px-2 py-3" />
       </div>

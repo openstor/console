@@ -323,7 +323,9 @@ export function UserGroupPolicies({ group, onSearch }: UserGroupPoliciesProps) {
           </div>
         </div>
       )}
-      {!editStatus ? <DataTable table={table} caption={t("Policies")} /> : null}
+      {!editStatus ? (
+        <DataTable table={table} caption={t("Policies")} emptyTitle={t("No Data")} emptyDescription="" />
+      ) : null}
     </div>
   )
 }

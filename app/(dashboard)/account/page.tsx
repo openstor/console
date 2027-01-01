@@ -12,6 +12,7 @@ import { Page } from "@/components/page"
 import { PageHeader } from "@/components/page-header"
 import { useAccount, type AccountInfo } from "@/hooks/use-account"
 import { resolveAccountDisplayName } from "@/lib/account-display"
+import { localizeIdentityStatus } from "@/components/user/identity-display"
 
 export default function AccountPage() {
   const { t } = useTranslation()
@@ -97,12 +98,12 @@ export default function AccountPage() {
         </div>
       ) : info ? (
         <div className="grid gap-4 md:grid-cols-2">
-          <section className="border p-4">
+          <section className="min-w-0 border p-4">
             <h2 className="mb-4 font-heading font-semibold tracking-tight">{t("Profile")}</h2>
             <dl className="space-y-3 text-sm">
               <div>
                 <dt className="text-muted-foreground">{t("Account")}</dt>
-                <dd className="font-medium">{displayName || "-"}</dd>
+                <dd className="break-all font-medium">{displayName || "-"}</dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">{t("Identity type")}</dt>
@@ -111,7 +112,9 @@ export default function AccountPage() {
               <div>
                 <dt className="text-muted-foreground">{t("Status")}</dt>
                 <dd>
-                  <Badge variant={info.status === "enabled" ? "secondary" : "outline"}>{info.status}</Badge>
+                  <Badge variant={info.status === "enabled" ? "secondary" : "outline"}>
+                    {localizeIdentityStatus(info.status, t)}
+                  </Badge>
                 </dd>
               </div>
               <div>
@@ -120,7 +123,7 @@ export default function AccountPage() {
               </div>
             </dl>
           </section>
-          <section className="border p-4">
+          <section className="min-w-0 border p-4">
             <h2 className="mb-4 font-heading font-semibold tracking-tight">{t("Access")}</h2>
             <dl className="space-y-3 text-sm">
               <div>

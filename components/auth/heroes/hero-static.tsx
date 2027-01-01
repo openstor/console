@@ -45,9 +45,9 @@ export function AuthHeroStatic() {
       </div>
       <div className="relative space-y-4">
         <p className="font-mono text-xs font-medium uppercase tracking-widest text-link">{t("S3 Compatible")}</p>
-        <h2 className="max-w-xl font-heading text-4xl font-semibold leading-tight tracking-tight text-foreground xl:text-5xl">
+        <p className="max-w-xl font-heading text-4xl font-semibold leading-tight tracking-tight text-foreground xl:text-5xl">
           {t("OpenStor browser management console")}
-        </h2>
+        </p>
       </div>
       <div className="flex items-center justify-between gap-4 border-t pt-6">
         <p className="text-sm text-muted-foreground">{t("Object storage administration")}</p>

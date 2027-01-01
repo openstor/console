@@ -230,6 +230,7 @@
   "Or continue with": "或使用以下方式继续",
   "Overwrite Warning": "若上传路径中存在同名文件，上传将覆盖原有文件。",
   "Page {current} of {total}": "第 {current} 页，共 {total} 页",
+  "Page not found": "页面未找到",
   "Password": "密码",
   "Pending": "待处理({count})",
   "Please enter Access Key": "请输入访问密钥",

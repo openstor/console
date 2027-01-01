@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { useMessage } from "@/lib/feedback/message"
 import { consumeOidcCallbackFragment } from "@/lib/oidc"
 import { useTranslation } from "react-i18next"
+import { Spinner } from "@/components/ui/spinner"
 
 export default function OidcCallbackPage() {
   const router = useRouter()
@@ -55,10 +56,10 @@ export default function OidcCallbackPage() {
   }, [credentialsSet, isAuthenticated, router])
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted">
-      <div className="text-center">
-        <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-muted-foreground/25 border-t-primary" />
-        <p className="text-muted-foreground">{t("Completing SSO login…")}</p>
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-8">
+      <div role="status" className="flex min-w-0 flex-col items-center gap-4 text-center">
+        <Spinner aria-hidden="true" className="size-8 text-primary motion-reduce:animate-none" />
+        <h1 className="font-heading text-xl font-semibold tracking-tight">{t("Completing SSO login…")}</h1>
       </div>
     </div>
   )

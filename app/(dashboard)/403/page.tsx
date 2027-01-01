@@ -26,18 +26,29 @@ export default function ForbiddenPage() {
   }
 
   return (
-    <section className="console-page mx-auto grid min-h-[60dvh] max-w-4xl content-center gap-8 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-12">
-      <p className="font-heading text-7xl font-semibold tracking-tight text-muted-foreground/40" aria-hidden="true">
+    <section
+      aria-labelledby="forbidden-title"
+      className="console-page mx-auto grid min-h-[60dvh] max-w-4xl content-center gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-12"
+    >
+      <p
+        className="font-heading text-5xl font-semibold tracking-tight text-muted-foreground/40 sm:text-7xl"
+        aria-hidden="true"
+      >
         403
       </p>
-      <div className="space-y-5">
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">{t("Access Denied")}</h1>
+      <div className="min-w-0 space-y-5">
+        <h1 id="forbidden-title" className="font-heading text-3xl font-semibold tracking-tight">
+          {t("Access Denied")}
+        </h1>
         <p className="max-w-lg text-sm leading-relaxed text-muted-foreground">
           {t(
             "You do not have permission to access this page. This may be due to insufficient permissions or not being logged in.",
           )}
         </p>
-        <Button className="mt-3" onClick={handleBack}>
+        <Button
+          className="mt-3 h-auto min-h-11 max-w-full py-2 whitespace-normal [overflow-wrap:anywhere] sm:min-h-8"
+          onClick={handleBack}
+        >
           <RiArrowLeftLine className="size-4 rtl:rotate-180" aria-hidden />
           {hasSafeHomeRoute ? t("Back to Home") : t("Back to Login")}
         </Button>

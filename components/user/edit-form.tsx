@@ -318,7 +318,7 @@ export function UserEditForm({ open, onOpenChange, row, onSuccess }: UserEditFor
         aria-busy={loading || submitting}
       >
         <DialogHeader>
-          <DialogTitle>{row?.accessKey || t("Account")}</DialogTitle>
+          <DialogTitle className="break-all">{row?.accessKey || t("Account")}</DialogTitle>
         </DialogHeader>
 
         <DialogBody className="min-h-0 overflow-y-auto overscroll-contain">

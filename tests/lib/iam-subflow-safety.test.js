@@ -38,7 +38,10 @@ test("member editor applies additive changes before destructive removals and loc
   assert.ok(source.indexOf("members: addedMembers") < source.indexOf("members: removedMembers"))
   assert.match(source, /disabled=\{submitting\}/)
   assert.match(source, /setSearchTerm\(""\)/)
-  assert.match(source, /\{!editStatus \? <DataTable table=\{table\} caption=\{t\("Members"\)\} \/> : null\}/)
+  assert.match(
+    source,
+    /\{!editStatus \? \(\s*<DataTable table=\{table\} caption=\{t\("Members"\)\} emptyTitle=\{t\("No Data"\)\} emptyDescription="" \/>\s*\) : null\}/,
+  )
 })
 
 test("policy editor rejects stale group work and exposes policy loading failures", () => {
@@ -51,5 +54,8 @@ test("policy editor rejects stale group work and exposes policy loading failures
   assert.match(source, /activeGroupRef\.current !== targetName/)
   assert.match(source, /setSearchTerm\(""\)/)
   assert.match(source, /aria-busy=\{loading \|\| submitting\}/)
-  assert.match(source, /\{!editStatus \? <DataTable table=\{table\} caption=\{t\("Policies"\)\} \/> : null\}/)
+  assert.match(
+    source,
+    /\{!editStatus \? \(\s*<DataTable table=\{table\} caption=\{t\("Policies"\)\} emptyTitle=\{t\("No Data"\)\} emptyDescription="" \/>\s*\) : null\}/,
+  )
 })

@@ -230,6 +230,7 @@
   "Or continue with": "Veya şununla devam et",
   "Overwrite Warning": "Üzerine Yazma Uyarısı",
   "Page {current} of {total}": "{total} sayfadan {current}. sayfa",
+  "Page not found": "Sayfa bulunamadı",
   "Password": "Şifre",
   "Pending": "Beklemede({count})",
   "Please enter Access Key": "Lütfen Erişim Anahtarını girin",

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next"
 import { RiAddLine, RiDeleteBin5Line, RiEdit2Line, RiGroup2Fill } from "@remixicon/react"
 import { Button } from "@/components/ui/button"
 import { SearchInput } from "@/components/search-input"
+import { resolveIdentityEmptyState } from "@/components/user/identity-display"
 import { Page } from "@/components/page"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table/data-table"
@@ -80,6 +81,11 @@ export default function UserGroupsPage() {
     const term = searchTerm.toLowerCase()
     return data.filter((row) => row.name.toLowerCase().includes(term))
   }, [data, searchTerm])
+  const emptyState = resolveIdentityEmptyState(searchTerm, {
+    emptyTitle: t("No Data"),
+    emptyDescription: t("Create user groups to organize permissions"),
+    noDataTitle: t("No Data"),
+  })
 
   const openEditItem = React.useCallback(
     (row: GroupRow) => {
@@ -228,8 +234,8 @@ export default function UserGroupsPage() {
           onRetry={() => void getDataList()}
           table={table}
           isLoading={loading}
-          emptyTitle={t("No Data")}
-          emptyDescription={t("Create user groups to organize permissions")}
+          emptyTitle={emptyState.title}
+          emptyDescription={emptyState.description}
           tableClass="min-w-full"
         />
         <DataTablePagination table={table} />

@@ -229,7 +229,7 @@ export function BucketList({ title, emptyDescription, getBucketHref }: BucketLis
         count={!pending && !loadError ? data.length : undefined}
         actions={
           <>
-            <Button variant="outline" onClick={() => fetchBuckets({ force: true })}>
+            <Button variant="outline" disabled={pending} onClick={() => fetchBuckets({ force: true })}>
               <RiRefreshLine className="size-4" aria-hidden />
               <span>{t("Refresh")}</span>
             </Button>

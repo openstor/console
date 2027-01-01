@@ -46,10 +46,12 @@ export default function SettingsPage() {
           "Browser UI preferences and the runtime bootstrap supplied by the OpenStor management listener.",
         )}
       />
-      <div className="divide-y border">
+      <div className="divide-y border [&>section]:p-4">
         <StorageUnitsSetting selected={mode} status={status} editable disabled={saving} onChange={changeUnits} />
-        <section className="p-4">
-          <h2 className="mb-3 font-heading font-semibold tracking-tight">{t("Runtime bootstrap")}</h2>
+        <section aria-labelledby="runtime-bootstrap-label">
+          <h2 id="runtime-bootstrap-label" className="mb-3 font-heading font-semibold tracking-tight">
+            {t("Runtime bootstrap")}
+          </h2>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-muted-foreground">{t("Deployment")}</dt>

@@ -123,7 +123,7 @@ export function UserGroupEditForm({ open, onOpenChange, row, onSuccess }: UserGr
         aria-busy={loading || statusUpdating}
       >
         <DialogHeader>
-          <DialogTitle>{row?.name || t("Members")}</DialogTitle>
+          <DialogTitle className="break-all">{row?.name || t("Members")}</DialogTitle>
         </DialogHeader>
 
         <DialogBody className="min-h-0 overflow-y-auto overscroll-contain">
