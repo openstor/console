@@ -15,12 +15,13 @@ function packageZip(tag = "dev") {
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
   const result = spawnSync(
     "python3",
-    ["scripts/package-release.py", "--skip-build", "--static-root", exportRoot, "--tag", tag, "--out", output],
+    ["-B", "scripts/package-release.py", "--skip-build", "--static-root", exportRoot, "--tag", tag, "--out", output],
     {
       cwd: process.cwd(),
       encoding: "utf8",
       env: {
         ...process.env,
+        PYTHONDONTWRITEBYTECODE: "1",
         OPENSTOR_CONSOLE_BUILD_VERSION: tag,
         OPENSTOR_CONSOLE_BUILD_COMMIT: commit,
       },
@@ -96,16 +97,30 @@ sys.path.insert(0, "scripts")
 spec = importlib.util.spec_from_file_location("pkg", "scripts/package-release.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-# Current Console repo working tree has uncommitted v3 changes: helper must raise SystemExit.
+
+seen_args = []
+def fake_dirty_git(*args):
+    seen_args.append(args)
+    return chr(10).join((" M tracked.ts", "?? untracked.ts", ""))
+
+m.git_commit = fake_dirty_git
+dirty_error = None
 try:
     m.ensure_clean_worktree()
-    sys.exit(1)
 except SystemExit as exc:
-    if not isinstance(exc.code, str):
-        sys.exit(2)
-# Simulate clean worktree status: must pass.
+    dirty_error = exc
+if not isinstance(dirty_error, SystemExit) or not isinstance(dirty_error.code, str) or "clean Git worktree" not in dirty_error.code:
+    print("dirty status did not fail closed with clean-worktree message", file=sys.stderr)
+    sys.exit(2)
+if not seen_args or seen_args[0][:2] != ("status", "--porcelain"):
+    print("ensure_clean_worktree did not inspect git status porcelain", file=sys.stderr)
+    sys.exit(3)
+
 m.git_commit = lambda *args: ""
-m.ensure_clean_worktree()
+clean_result = m.ensure_clean_worktree()
+if clean_result is not None:
+    print("clean guard returned unexpected value", file=sys.stderr)
+    sys.exit(4)
 print("DIRTY_GUARD_OK")
 `
   const res = spawnSync("python3", ["-B", "-c", script], { cwd: process.cwd(), encoding: "utf8" })
